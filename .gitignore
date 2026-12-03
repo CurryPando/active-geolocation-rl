@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+
+# Data, caches, run outputs (never commit images or embeddings)
+data/
+runs/
+wandb/
+*.npy
+*.npz
+*.parquet
+
+# Secrets
+.env
