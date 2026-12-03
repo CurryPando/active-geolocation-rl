@@ -12,3 +12,9 @@
 | H6 | Hypothesis conditioning improves recovery | M1 probe / M2 | 3b | not started | — | |
 | H7 | Belief memory degrades less with horizon | M1 / M2 | 3 | not started | — | |
 | H8 | OSM last-mile tool | later | — | not started | — | |
+
+## Baselines
+
+| ID | Baseline | Phase | Status | Headline | Dir |
+|---|---|---|---|---|---|
+| B0 | StreetCLIP 1-NN retrieval, OSV-5M test (20k queries) vs 1M train | 1 | done 2026-12-03 | 282 km median, 69.1% country, 19.8% @25 km | `B0_knn_streetclip/` |
