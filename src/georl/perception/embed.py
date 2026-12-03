@@ -50,7 +50,11 @@ META_COLUMNS = (
     "climate",
     "creator_username",
 )
-_BAD_IMAGE_ERRORS = (OSError, ValueError, zipfile.BadZipFile, Image.DecompressionBombError)
+# Free-text columns are read as strings. Otherwise pandas guesses per chunk and mixes
+# types, e.g. a city column that holds both names and numbers.
+TEXT_COLUMNS = ("id", "sequence", "creator_username", "country", "region", "sub-region", "city")
+FLOAT_COLUMNS = ("latitude", "longitude")
+_BAD_IMAGE_ERRORS =(OSError, ValueError, zipfile.BadZipFile, Image.DecompressionBombError)
 
 
 # ------------------------------------------------------------------ shard files
@@ -274,8 +278,8 @@ def slim_metadata(csv_path: str | Path, out_path: str | Path, columns: Sequence[
     missing = [c for c in columns if c not in header]
     if "id" not in keep:
         raise ValueError(f"{csv_path} has no 'id' column; header: {header[:20]}")
-    dtypes = {c: str for c in ("id", "sequence", "creator_username") if c in keep}
-    df = pd.read_csv(csv_path, usecols=keep, dtype=dtypes)
+    dtypes = {c: str for c in TEXT_COLUMNS if c in keep} | {c: float for c in FLOAT_COLUMNS if c in keep}
+    df = pd.read_csv(csv_path, usecols=keep, dtype=dtypes, low_memory=False)
     Path(out_path).parent.mkdir(parents=True, exist_ok=True)
     df.to_parquet(out_path, index=False)
     return missing
@@ -299,6 +303,28 @@ def knn_indices(query: np.ndarray, ref: np.ndarray, k: int = 1, device: str = "c
         q = torch.from_numpy(np.ascontiguousarray(query[s : s + chunk])).to(device=device, dtype=dtype)
         out.append((q @ r.T).topk(k, dim=1).indices.cpu().numpy())
     return np.concatenate(out) if out else np.zeros((0, k), np.int64)
+
+
+def nearest_other_group(
+    query: np.ndarray,
+    ref: np.ndarray,
+    query_groups: Sequence,
+    ref_groups: Sequence,
+    k: int = 32,
+    device: str = "cpu",
+    chunk: int = 1024,
+) -> np.ndarray:
+    """For each query, the nearest reference whose group (e.g. Mapillary sequence) differs, or -1 if none in the top k.
+
+    Used for leave-one-sequence-out kNN when queries and references come from the same
+    images. Frames from one sequence are near-duplicates, so matching within a sequence
+    would make retrieval look far better than it is.
+    """
+    nn = knn_indices(query, ref, k=min(k, len(ref)), device=device, chunk=chunk)
+    qg, rg = np.asarray(query_groups), np.asarray(ref_groups)
+    other = rg[nn] != qg[:, None]
+    first = other.argmax(axis=1)
+    return np.where(other.any(axis=1), nn[np.arange(len(nn)), first], -1)
 
 
 def geolocation_report(pred_latlon, true_latlon, pred_country=None, true_country=None) -> dict:

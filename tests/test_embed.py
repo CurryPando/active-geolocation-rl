@@ -147,6 +147,37 @@ def test_knn_indices_finds_self(torch):
     assert nn.shape == (3, 2) and list(nn[:, 0]) == [3, 17, 42]
 
 
+def test_nearest_other_group_skips_own_sequence(torch):
+    ref = np.array([[1, 0], [0.99, 0.14], [0, 1], [0.1, 0.99]], dtype=np.float32)
+    ref /= np.linalg.norm(ref, axis=1, keepdims=True)
+    groups = np.array(["s1", "s1", "s2", "s3"])
+    nn = embed.nearest_other_group(ref, ref, groups, groups, k=4)
+    # 0 and 1 share s1, so each must skip the other and itself
+    assert nn[0] not in (0, 1) and nn[1] not in (0, 1)
+    assert nn[2] == 3 and nn[3] == 2
+    # every reference in the same group -> -1
+    assert list(embed.nearest_other_group(ref[:2], ref[:2], groups[:2], groups[:2], k=2)) == [-1, -1]
+
+
+def test_slim_metadata_mixed_types_read_as_text(tmp_path):
+    pytest.importorskip("pandas")
+    pytest.importorskip("pyarrow")
+    import warnings
+
+    import pandas as pd
+
+    rows = ["id,latitude,longitude,country,city"]
+    rows += [f"{i},1.0,2.0,FR,Paris" for i in range(150_000)]
+    rows += [f"{i},1.0,2.0,US,1600" for i in range(150_000, 300_000)]  # numeric-looking city names
+    csv = tmp_path / "mixed.csv"
+    csv.write_text("\n".join(rows) + "\n")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # a DtypeWarning would fail the test
+        embed.slim_metadata(csv, tmp_path / "m.parquet")
+    df = pd.read_parquet(tmp_path / "m.parquet")
+    assert df["city"].map(type).eq(str).all() and df["latitude"].dtype == float
+
+
 def test_slim_metadata(tmp_path):
     pytest.importorskip("pandas")
     pytest.importorskip("pyarrow")

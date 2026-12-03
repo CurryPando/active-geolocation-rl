@@ -45,7 +45,8 @@ CONFIG = """\
 from pathlib import Path
 
 # OSV-5M has images/train/00..97.zip (~2.5 GB, ~50k images each) and images/test/00..04.zip.
-SHARDS = {"test": list(range(5)), "train": list(range(0, 12))}
+# At ~39 img/s (smoke test, 2x T4): test ~1.5 h + 20 train zips x ~23 min ~ 9.5 h, so one session (~1M train images).
+SHARDS = {"test": list(range(5)), "train": list(range(0, 20))}
 MODEL_NAME = "geolocal/StreetCLIP"
 OUT_DIR = Path("/kaggle/working/osv5m_streetclip")  # saved output (~20 GB cap)
 ZIP_DIR = Path("/tmp/osv5m_zips")  # scratch, not saved; one zip at a time
@@ -143,35 +144,48 @@ for split, shard in todo:
 """
 
 SANITY = """\
-# Sanity check: embedding stats + a 1-NN retrieval geolocation baseline (test queries vs train refs).
-# If country accuracy is near chance (a few %), preprocessing or id matching is broken.
+# Sanity check: embedding stats + a 1-NN retrieval geolocation baseline.
+# - Full run: test queries vs train references.
+# - Smoke run (or no train shards yet): leave-one-sequence-out kNN within the test embeddings.
+# The nearest neighbour is never from the query's own Mapillary sequence (near-duplicate frames).
+# Compare country_acc with majority_country_acc: if they are close, preprocessing or id matching is broken.
 del encoder, clip
 torch.cuda.empty_cache()
 src = OUT_DIR / "smoke" if SMOKE_TEST else OUT_DIR
 emb_te, ids_te, sh_te = ge.load_embeddings(src, "test")
-emb_tr, ids_tr, sh_tr = ge.load_embeddings(OUT_DIR, "train")
+emb_tr, ids_tr, sh_tr = ge.load_embeddings(OUT_DIR, "train") if not SMOKE_TEST else (emb_te[:0], ids_te[:0], [])
 for name, e in (("test", emb_te), ("train", emb_tr)):
     if len(e):
         n = np.linalg.norm(e.astype(np.float32), axis=1)
         print(f"{name}: {e.shape}, NaNs={int(np.isnan(e).sum())}, norm min/max={n.min():.3f}/{n.max():.3f}")
 
-meta = {s: pd.read_parquet(OUT_DIR / f"meta_{s}.parquet").drop_duplicates("id").set_index("id") for s in SHARDS}
-if len(emb_te) and len(emb_tr):
-    m_te, m_tr = meta["test"].reindex(ids_te), meta["train"].reindex(ids_tr)
-    print("ids without metadata: test", int(m_te["latitude"].isna().sum()), "| train", int(m_tr["latitude"].isna().sum()))
+def load_meta(split, ids):
+    m = pd.read_parquet(OUT_DIR / f"meta_{split}.parquet").drop_duplicates("id").set_index("id").reindex(ids)
+    print(f"{split}: {int(m['latitude'].isna().sum())} of {len(ids)} ids have no metadata")
+    groups = m["sequence"].fillna(pd.Series(ids, index=m.index)) if "sequence" in m else pd.Series(ids, index=m.index)
+    return m, groups.to_numpy()
+
+if len(emb_te):
+    m_te, g_te = load_meta("test", ids_te)
+    if len(emb_tr):
+        mode, emb_ref, (m_ref, g_ref) = "test vs train", emb_tr, load_meta("train", ids_tr)
+    else:
+        mode, emb_ref, m_ref, g_ref = "leave-one-sequence-out within test", emb_te, m_te, g_te
     rng = np.random.default_rng(0)
     q = rng.choice(len(emb_te), size=min(SANITY_QUERIES, len(emb_te)), replace=False)
-    nn = ge.knn_indices(emb_te[q], emb_tr, k=1, device=device)[:, 0]
+    nn = ge.nearest_other_group(emb_te[q], emb_ref, g_te[q], g_ref, device=device)
+    found = nn >= 0
     report = ge.geolocation_report(
-        m_tr[["latitude", "longitude"]].to_numpy()[nn], m_te[["latitude", "longitude"]].to_numpy()[q],
-        m_tr["country"].to_numpy()[nn] if "country" in m_tr else None,
-        m_te["country"].to_numpy()[q] if "country" in m_te else None,
+        m_ref[["latitude", "longitude"]].to_numpy()[nn[found]], m_te[["latitude", "longitude"]].to_numpy()[q[found]],
+        m_ref["country"].to_numpy()[nn[found]], m_te["country"].to_numpy()[q[found]],
     )
+    report["mode"], report["queries_without_neighbour"] = mode, int((~found).sum())
+    report["majority_country_acc"] = float(m_ref["country"].value_counts(normalize=True).iloc[0])
     report["train_shards"] = sh_tr
     print(json.dumps(report, indent=1))
-    (OUT_DIR / "sanity_knn.json").write_text(json.dumps(report, indent=1))
+    (src / "sanity_knn.json").write_text(json.dumps(report, indent=1))
 else:
-    print("Need both test and train shards for the kNN check.")
+    print("No test embeddings found.")
 """
 
 
