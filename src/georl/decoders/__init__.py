@@ -52,4 +52,26 @@ def expected_score_decode(
     return LatLon(float(candidates[best, 0]), float(candidates[best, 1]))
 
 
-__all__ = ["argmax_decode", "expected_score_decode", "expected_scores"]
+def cell_score_matrix(cells, map_diagonal_km: float = WORLD_DIAGONAL_KM) -> np.ndarray:
+    """S[j, i] = score of guessing cell centre j when the truth is cell centre i. (C, C) float32."""
+    c = np.asarray(cells, dtype=float)
+    return geoguessr_score(pairwise_haversine_km(c, c), map_diagonal_km).astype(np.float32)
+
+
+def batch_decode(probs, score_matrix=None, method: str = "expected_score") -> np.ndarray:
+    """Decode many beliefs at once over the cell centres as candidates. (B, C) probs -> (B,) cell indices.
+
+    "expected_score" is `expected_score_decode` with every cell centre as a candidate:
+    argmax_j sum_i P(i) S[j, i]. "argmax" is the most likely cell.
+    """
+    p = np.asarray(probs, dtype=np.float32)
+    if method == "argmax":
+        return p.argmax(axis=1)
+    if method == "expected_score":
+        if score_matrix is None:
+            raise ValueError("expected_score needs score_matrix (see cell_score_matrix)")
+        return (p @ np.asarray(score_matrix, dtype=np.float32).T).argmax(axis=1)
+    raise ValueError(method)
+
+
+__all__ = ["argmax_decode", "batch_decode", "cell_score_matrix", "expected_score_decode", "expected_scores"]

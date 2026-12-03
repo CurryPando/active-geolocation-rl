@@ -9,7 +9,7 @@ plan, hypotheses and kill criteria are in [PLAN.md](PLAN.md).
 Requires [uv](https://docs.astral.sh/uv/). This uses Python 3.11 for compatibility with the ML stack and Kaggle.
 
 ```powershell
-uv sync --extra embed
+uv sync --extra embed --extra analysis   # torch is the CUDA 13.2 build on Windows/Linux (see pyproject.toml)
 uv run pytest -q
 ```
 
@@ -53,6 +53,16 @@ These mirror GeoGuesser Bench (arXiv 2611.02698), so raw numbers are comparable:
 6. Download the output: `kaggle kernels output <user>/<slug> -p data/osv5m_streetclip`.
 
 The notebook is generated from `src/georl/perception/embed.py`. After changing that file, run `uv run python scripts/build_kaggle_notebook.py`; a test fails if the notebook is stale.
+
+## Phase 1: geocells, cell head, decoder and fusion (laptop GPU)
+
+Needs the cached embeddings in `data/osv5m_streetclip/`. Outputs go to `runs/phase1/` and `experiments/{B1_cell_head,H1_decoder,H2_fusion}/`.
+
+```
+uv run python scripts/phase1/train_cell_head.py   # geocells + 3 head seeds, ~4 min each
+uv run python scripts/phase1/eval_static.py       # B1 vs B0, H1 decoder
+uv run python scripts/phase1/eval_fusion.py       # H2 beta sweep + calibration_vs_views.png
+```
 
 ## Building a Mapillary graph (prototype)
 

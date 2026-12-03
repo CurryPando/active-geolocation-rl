@@ -260,8 +260,13 @@ Three environments, kept cleanly separate as the review asked:
   - ✅ Baseline **B0**, StreetCLIP 1-NN retrieval: 282 km median, 69.1% country accuracy, 19.8% within 25 km (`experiments/B0_knn_streetclip/`). H1 and the cell head must beat this.
   - ✅ Kaggle output downloaded into `data/osv5m_streetclip/`.
   - **Rule for Phase 1:** split train/validation **by `sequence`**, not by image. Frames from the same sequence are near-duplicates.
-- Geocells, the cell head, fusion variants (β sweep) and decoder D.
-- Output: static baseline, calibration-vs-views plots, decoder result.
+- ✅ Geocells, the cell head, fusion variants (β sweep) and decoder D (2026-12-03, laptop GPU; `scripts/phase1/`).
+  - ✅ **B1** static baseline: 3,201 semantic geocells, MLP head with haversine label smoothing. Score 3606 vs B0's 3395 on the same queries; 237 km median, 73.0% country. Retrieval still wins at 25 km (B0 19.7% vs 7.6%) (`experiments/B1_cell_head/`).
+  - ✅ **H1 dead:** expected-score decoding loses to argmax by 39 points (59 on multimodal beliefs), all seeds. The cause is belief miscalibration under geographic shift, not the decoder. Phase 2–3 commit with argmax (`experiments/H1_decoder/`).
+  - ✅ **H2 promising:** the product rule collapses (NLL ×3 over 8 views). Near-averaging log-pooling (β ≈ 0.9–0.95, α fit) stays calibrated on same-road *and* cross-sequence views. More views still improve the location: argmax score 2675 → 3034 over 8 views (`experiments/H2_fusion/`).
+  - **Lesson:** the sequence-held-out validation split is much easier than OSV-5M test (val 4426 vs test 3587). Fit calibration parameters on in-distribution held-out data, e.g. a calibration half of the target set. For Phase 2, re-fit α, β on Mapillary episodes.
+- Output: static baseline, calibration-vs-views plots, decoder result. ✅
+- **Follow-ups (not blocking Phase 2):** PIGEON-style retrieval refinement inside the top cell, for the 25 km gap; a geographically held-out validation split.
 
 **Phase 2: Environment + headroom: H0a, H0b** *(laptop; Kaggle for bulk embedding if needed)*
 - Build E1/E2 graphs and cache A and A2 outputs per node × heading.

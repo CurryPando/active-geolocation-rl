@@ -21,6 +21,9 @@ embed = [
     "pandas>=2.0",
     "pyarrow>=14",
 ]
+analysis = [
+    "matplotlib>=3.8",
+]
 
 [dependency-groups]
 dev = ["pytest>=8"]
@@ -34,3 +37,13 @@ packages = ["src/georl"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+# CUDA torch for the laptop GPU (RTX A1000; driver supports CUDA 13.2).
+# Kaggle images ship their own torch and do not use this.
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu132", marker = "sys_platform == 'win32' or sys_platform == 'linux'" }]
