@@ -30,5 +30,5 @@ Raw report: `sanity_knn.json` in the Kaggle output (`data/osv5m_streetclip/`, no
 ## Notes / caveats
 - **acc@1km ≈ 0 is likely by construction.** OSV-5M is believed to keep test images at least 1 km from any train image. Verify this in the OSV-5M paper before reporting; if confirmed, acc@1km is uninformative on this benchmark.
 - **The reference set is partial.** Only 1M of the ~4.9M train images are used, so retrieval at street and city scale would likely improve with more references. State this when comparing against the OSV-5M paper's baselines.
-- **There are no CIs yet.** With 20k queries, a binomial CI on the accuracies is about ±0.7 percentage points. Rerun with `georl.eval.bootstrap_ci` once the embeddings are local.
+- **CIs:** B0 was recomputed locally on the identical 20k queries by `scripts/phase1/eval_static.py`. Mean GeoGuessr score 3395, 95% cluster-bootstrap CI over sequences [3367, 3423]; median 280 km; country 69.1% (`../B1_cell_head/results.md`). With 20k queries, binomial CIs on the accuracies are about ±0.7 percentage points.
 - **What this means for Phase 1:** the geocell head and decoder (H1) should beat 282 km and 69% country accuracy. Retrieval may stay competitive at 25 km and below, which argues for the PIGEON-style setup: classify the cell, then refine with retrieval inside it.

@@ -86,6 +86,12 @@ PDF idea 1 proposed `λ·ΔH + γ·Δlog P(g*) − c_step`. Three problems, the 
 - **Where it applies.** It needs g*, so it exists only during training.
 - **Entropy is kept only as a logged diagnostic**, never as a reward.
 
+**Which form of `Φ_true`: decide (or ablate) before H4.** Phase 1 changed the trade-off (`experiments/H1_decoder/`, `experiments/H2_fusion/`):
+
+- `S(argmax(P_t), g*)` matches the actual commit decoder (H1 → argmax) and does not depend on the fusion parameters (α, β). But it is **piecewise constant**: the shaping reward is zero until the top-1 cell flips.
+- `E_{g~P_t}[S(g, g*)]` is smooth. But it **depends strongly on (α, β)**, and it inherits the distance-space miscalibration of the belief's tails that sank expected-score decoding. H2's rules are underconfident at small t, which would understate the commit-now value early in an episode.
+- Default for H4: ablate both. Treat the smooth form as valid only once B is checked for calibration in distance space (predicted vs realised score), not just top-1 ECE.
+
 **When shaping can matter at all.** Suppose `Φ(terminal) := 0`, which is what Ng et al.'s invariance needs. Under trajectory-level GRPO with every rollout in a group starting from the same `s₀`, the shaping then adds the same constant `−Φ(s₀)` to every rollout in the group. Group normalization removes it **exactly**.
 
 So shaping only changes learning when advantages are computed **per turn**:
@@ -262,9 +268,9 @@ Three environments, kept cleanly separate as the review asked:
   - **Rule for Phase 1:** split train/validation **by `sequence`**, not by image. Frames from the same sequence are near-duplicates.
 - ✅ Geocells, the cell head, fusion variants (β sweep) and decoder D (2026-12-03, laptop GPU; `scripts/phase1/`).
   - ✅ **B1** static baseline: 3,201 semantic geocells, MLP head with haversine label smoothing. Score 3606 vs B0's 3395 on the same queries; 237 km median, 73.0% country. Retrieval still wins at 25 km (B0 19.7% vs 7.6%) (`experiments/B1_cell_head/`).
-  - ✅ **H1 dead:** expected-score decoding loses to argmax by 39 points (59 on multimodal beliefs), all seeds. The cause is belief miscalibration under geographic shift, not the decoder. Phase 2–3 commit with argmax (`experiments/H1_decoder/`).
-  - ✅ **H2 promising:** the product rule collapses (NLL ×3 over 8 views). Near-averaging log-pooling (β ≈ 0.9–0.95, α fit) stays calibrated on same-road *and* cross-sequence views. More views still improve the location: argmax score 2675 → 3034 over 8 views (`experiments/H2_fusion/`).
-  - **Lesson:** the sequence-held-out validation split is much easier than OSV-5M test (val 4426 vs test 3587). Fit calibration parameters on in-distribution held-out data, e.g. a calibration half of the target set. For Phase 2, re-fit α, β on Mapillary episodes.
+  - ✅ **H1 dead:** expected-score decoding loses to argmax by 39 points (59 on multimodal beliefs), all seeds. It also loses *in distribution* with cell-level ECE ≈ 0.1 (−347 to −404 at 8 views in H2). The belief is miscalibrated in **distance space**: it predicts +166 for D's pick where D disagrees with argmax, and D actually gets −109. Geographic shift alone does not explain it. Phase 2–3 commit with argmax (`experiments/H1_decoder/`).
+  - ✅ **H2 promising, narrower than first reported** (revised after `docs/Phase0_1_critique.md`: leak-free spatial split, signed gaps, bootstrap CIs). The product rule collapses robustly (NLL ×3, ECE 0.45 at 8 views). Near-averaging (β ≈ 0.95) drifts *underconfident* and is a borderline pass (2 of 3 seeds exceed ΔECE +0.03). **β = 0.75 passes on every seed with CIs** but is underconfident at t = 1. No α/t^β rule fit by NLL is calibrated at both ends. Extra views within 2 km improve argmax score by +214 to +283 (same-sequence). That comes from random static views in an unusually hard geographic slice, so it is weak evidence for H0a, not a headroom estimate (`experiments/H2_fusion/`).
+  - **Lesson:** the sequence-held-out validation split is much easier than OSV-5M test (val 4426 vs test 3587). The cells are equal-count and train is 25% US vs test 11%, so confidence depends strongly on local cell density, and that density mix shifts between splits. Fit calibration parameters on in-distribution held-out data, split spatially. For Phase 2, re-fit α and β on Mapillary episodes, and check signed calibration per step, not just pooled NLL.
 - Output: static baseline, calibration-vs-views plots, decoder result. ✅
 - **Follow-ups (not blocking Phase 2):** PIGEON-style retrieval refinement inside the top cell, for the 25 km gap; a geographically held-out validation split.
 

@@ -82,6 +82,36 @@ def build_episodes(
     return np.array(episodes, dtype=np.int64).reshape(-1, n_views)
 
 
+def spatial_components(episodes: np.ndarray, lat, lon, grid_deg: float = 0.1) -> np.ndarray:
+    """Component id per episode: episodes are linked when any of their views share a lat/lon grid cell.
+
+    Use it to split episodes into calibration and evaluation halves (and as bootstrap
+    clusters) with no shared images and no shared neighbourhood. Splitting cross-sequence
+    episodes by anchor sequence alone leaks: their views come from other sequences
+    nearby, so the same images can appear in both halves.
+    """
+    lat, lon = np.asarray(lat, dtype=float), np.asarray(lon, dtype=float)
+    parent = list(range(len(episodes)))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    owner: dict[tuple[int, int], int] = {}
+    for e, views in enumerate(episodes):
+        for v in views:
+            key = (int(np.floor(lat[v] / grid_deg)), int(np.floor(lon[v] / grid_deg)))
+            if key in owner:
+                a, b = find(owner[key]), find(e)
+                if a != b:
+                    parent[max(a, b)] = min(a, b)
+            else:
+                owner[key] = e
+    return np.array([find(e) for e in range(len(episodes))], dtype=np.int64)
+
+
 def pooled_log_probs(view_log_probs: np.ndarray, alpha: float, beta: float) -> np.ndarray:
     """Belief after each prefix of views, batched. (E, T, C) per-view log-probs -> (E, T, C) fused log-probs.
 
@@ -94,4 +124,4 @@ def pooled_log_probs(view_log_probs: np.ndarray, alpha: float, beta: float) -> n
     return log_softmax((alpha / t**beta)[None, :, None] * csum, axis=-1)
 
 
-__all__ = ["build_episodes", "pooled_log_probs"]
+__all__ = ["build_episodes", "pooled_log_probs", "spatial_components"]

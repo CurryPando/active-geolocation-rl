@@ -4,8 +4,8 @@
 |---|---|---|---|---|---|---|
 | H0a | Perceptual headroom from moving | M1 | 2 | not started | — | |
 | H0b | Semantic (text/symbol) headroom from moving | M1 | 2 | not started | — | |
-| H1 | Expected-score decoding beats argmax | M1 | 1 | done 2026-12-03 | **dead**: −39 pts vs argmax (−59 on multimodal), all 3 seeds | `H1_decoder/` |
-| H2 | A fusion rule stays calibrated as views grow | M1 | 1 | done 2026-12-03 | **promising**: β≈0.9–0.95 stays calibrated; product rule collapses | `H2_fusion/` |
+| H1 | Expected-score decoding beats argmax | M1 | 1 | done 2026-12-03 | **dead**: −39 pts vs argmax (−59 on multimodal), all 3 seeds; also loses in distribution (distance-space miscalibration) | `H1_decoder/` |
+| H2 | A fusion rule stays calibrated as views grow | M1 | 1 | done 2026-12-03, revised after review | **promising (narrow)**: product rule collapses; β≈0.75 passes on every seed with CIs; no NLL-fit α/t^β rule is calibrated at both t=1 and t=8 | `H2_fusion/` |
 | H3 | A VLM uses the belief summary | M1 probe | 3b | not started | — | |
 | H4 | Φ_true shaping + per-turn advantages helps | M1 | 3 | not started | — | |
 | H5 | RL with action costs learns *when* to move | M1 / M2 | 3 | not started | — | |

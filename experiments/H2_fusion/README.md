@@ -1,7 +1,7 @@
 # H2: A fusion rule stays calibrated as the number of views grows
 
 - **Status:** done (2026-12-03)
-- **Verdict:** **promising**: sublinear pooling with β ≈ 0.9–0.95 (fit) stays calibrated over 8 correlated views; the product rule collapses
+- **Verdict:** **promising, narrower than first reported** (revised 2026-12-03 after `docs/Phase0_1_critique.md`). The product rule collapses (robust). Sublinear pooling with β ≈ 0.75 passes on every seed with CIs. No α/t^β rule fit by NLL is calibrated at *both* t = 1 and t = 8.
 - **Milestone:** M1
 - **Compute:** laptop GPU
 
@@ -35,29 +35,45 @@ Thresholds are placeholders until baseline variance is known (PLAN.md §3).
 - **Seeds:** 3 head seeds.
 - **Script:** `scripts/phase1/eval_fusion.py`.
 
+
 ## Results
-See `results.md` and `calibration_vs_views.png` (written by the script).
+See `results.md` (with per-seed 95% CIs) and `calibration_vs_views.png`, both written by the script.
 
-## Deviation from the pre-registered setup
-α and β were to be fit on validation episodes from the train-side sequence-held-out split. H1 showed that split is much easier than OSV-5M test, and the fitted single-view scale there is 1.99 vs 0.60 on test episodes. So each test episode set is split in half by anchor sequence: parameters are fit on one half and every number is reported on the other. The validation-fit parameters are kept in `runs/phase1/fusion_results.json` for reference. Only 77 validation episodes existed anyway.
+## Deviations from the pre-registered setup
+1. **Where α and β are fit.** The plan was to fit on validation episodes from the train-side sequence-held-out split. H1 showed that split is much easier than OSV-5M test: the fitted single-view scale there is 1.99 vs ~0.58 on test episodes, and only 77 validation episodes exist. Parameters are instead fit on a calibration half of each test episode set, and every number is reported on the other half. The validation-fit parameters remain in `runs/phase1/fusion_results.json`.
+2. **How the halves are split (fixed after review).** The first run split by anchor sequence. For `cross_sequence` that leaked: views come from *other* nearby sequences, so 672 images appeared in both halves (`same_sequence` had 0). Episodes are now linked into **spatial components** when any of their views share a 0.1° grid cell (`georl.perception.multiview.spatial_components`), and components are split 50/50. The script asserts that no image is shared. The same components are the bootstrap clusters.
+3. **Uncertainty and sign of miscalibration (added after review).** Per-seed 95% cluster-bootstrap CIs on ΔECE, ΔNLL and the decoder gap, plus signed calibration gap = mean confidence − accuracy.
 
-## Summary (3 seeds, evaluation halves: 625 same-sequence, 273 cross-sequence episodes)
+## Selection bias in the episodes
+Requiring ≥ 8 test images within 2 km picks unusual dense clusters, and the head is much weaker there:
 
-| Rule (same-sequence) | NLL t=1 → t=8 | ECE t=1 → t=8 | Pass |
-|---|---|---|---|
-| product (β = 0, single-view temperature) | 4.91 → **15.78** | 0.076 → **0.470** | ❌ collapses |
-| tempered (β = 0, α fit) | 6.69 → 5.14 | 0.182 → 0.091 | ✅ (only because t=1 is badly underconfident) |
-| sublinear β = 0.5 | 5.43 → 4.75 | 0.162 → 0.061 | ✅ |
-| average (β = 1) | 4.94 → 4.52 | 0.061 → 0.103 | ❌ (ECE +0.042) |
-| **best (β = 0.95, α fit)** | **4.92 → 4.52** | **0.071 → 0.094** | ✅ |
+| | Single-view argmax score | Cell top-1, t = 1 | Single-view α | Top anchor countries |
+|---|---|---|---|---|
+| Full OSV-5M test (210k) | 3596 | 29.8% | (1.75, fit on val) | US 11.4%, RU 7.1%, AU 5.3%, BR 5.0%, CA 4.6% |
+| `same_sequence` eval half (643) | 2795 | 19.8% | 0.58 | RU 11.0%, KZ 5.5%, CN 5.1%, BR 4.6%, CA 4.1%, US 3.6% |
+| `cross_sequence` eval half (293) | 2412 | 17.3% | 0.47 | RU 10.6%, CN 9.8%, BR 7.4%, AR 7.0%, GL 6.8%, NE 5.1%, BS 4.7% |
 
-Cross-sequence episodes give the same picture; the best β is 0.90.
+(Country shares are for all episodes, both halves.) `cross_sequence` has only **92 spatial components**, so it has few independent locations and its CIs are wide.
+
+## Summary (3 seeds, evaluation halves, leak-free split)
+
+| Rule (`same_sequence`) | NLL t=1 → t=8 | ECE t=1 → t=8 | Signed gap t=1 → t=8 | ΔECE per seed [95% CI] | Pass (seed mean) |
+|---|---|---|---|---|---|
+| product (β = 0, single-view temperature) | 4.69 → **13.97** | 0.094 → **0.453** | −0.085 → **+0.453** | +0.35 to +0.39, all CIs > 0 | ❌ collapses |
+| tempered (β = 0, α fit) | 6.71 → 4.76 | 0.196 → 0.077 | −0.196 → +0.053 | −0.11 to −0.13 | ✅ only because t=1 is badly underconfident |
+| sublinear β = 0.5 | 5.39 → 4.47 | 0.179 → 0.065 | −0.179 → −0.008 | −0.09 to −0.13 | ✅ same caveat at t=1 |
+| **sublinear β = 0.75** | **4.85 → 4.36** | **0.138 → 0.087** | **−0.137 → −0.054** | **−0.03 to −0.07; CI upper ≤ +0.003** | ✅ **robust on every seed** |
+| average (β = 1) | 4.69 → 4.36 | 0.079 → 0.124 | −0.061 → −0.104 | +0.03 to +0.06, all CIs > 0 | ❌ drifts underconfident |
+| best (NLL-fit, β = 0.95) | 4.68 → 4.35 | 0.094 → 0.115 | −0.078 → −0.094 | +0.033 / −0.001 / +0.031 | ✅ on the mean (+0.021), but 2 of 3 seeds exceed +0.03 |
+
+`cross_sequence` passes for every rule except `product`, but with only 92 components the CIs on ΔECE and ΔNLL straddle 0 for most rules.
 
 ## Findings
-- **The product rule collapses exactly as predicted.** NLL triples and ECE reaches 0.47 by 8 views. It happens even for views from *different* sequences within 2 km, so "independent views" is wrong for nearby street-level imagery in general, not just for the same road.
-- **The rule that stays calibrated everywhere is near-averaging (β ≈ 0.9–0.95).** The pre-registered pass test is weak: rules with small β pass only because they are badly miscalibrated at t = 1. The `best` rule is the only one with low ECE at *every* t (max 0.094) and the lowest mean NLL.
-- **Implication: views within 2 km carry little independent CLIP evidence.** Calibrated confidence barely grows with t, so the belief should not sharpen much from extra nearby views. The *location* estimate still improves: argmax score 2675 → 3034 (+359) and cell top-1 18.4% → 22.0% over 8 same-sequence views. Argmax ranking does not depend on α or β, so this gain is the same for every rule. That is an early, favourable signal for H0a, but on static OSV-5M views, not a navigation graph.
-- **Expected-score decoding is worse than argmax at every t** (see H1). The overconfident product rule looks best in the score panel only because overconfidence turns D into argmax.
+- **The product rule collapses, robustly.** NLL triples and ECE reaches 0.45–0.50 by 8 views, with all CIs well above 0, for same-road *and* cross-sequence views. "Independent views" is wrong for nearby street-level imagery in general.
+- **Near-averaging drifts *underconfident*, not overconfident.** Its confidence stays flat while top-1 accuracy rises (19.8% → 23.2%), so the gap widens from −0.08 to −0.09 (best) or −0.06 to −0.10 (average). That is why `average` fails, and why the NLL-optimal `best` (β = 0.95) is only a borderline pass: on the mean ΔECE = +0.021, but seeds 0 and 2 sit at +0.033 and +0.031. The first write-up called β ≈ 0.9–0.95 "calibrated everywhere"; with the leak-free split and the sign of the gap shown, that overstated it.
+- **No single (α, β) in this family is calibrated at both ends.** NLL-fit rules with small β are badly underconfident at t = 1 (gap ≈ −0.18) and well calibrated by t = 8. Near-averaging is the reverse. **β = 0.75 is the best compromise:** ΔECE ≤ 0 on every seed with tight CIs, mean NLL within 0.04 of `best`. Its t = 1 underconfidence (−0.14) is the remaining cost. Fitting α and β for calibration across t, rather than NLL pooled over t, or a richer weight schedule, is the obvious fix.
+- **More nearby views still improve the location, but by less than first reported.** Argmax score gain t = 1 → 8 on `same_sequence`: +283 [+190, +393], +279 [+176, +375], +214 [+126, +311] (seeds 0–2), vs the +359 reported before the split fix. On `cross_sequence`: +197 to +321, with CIs from ≈ +6 up to +530. **Caveat for H0a:** these are random static views within 2 km in an unusually hard geographic slice (above), not an agent choosing where to go. Treat this as weak evidence that nearby views carry *some* extra signal, not as an estimate of navigation headroom.
+- **Expected-score decoding is worse than argmax at every t, even with in-distribution α** (see H1). On `same_sequence` with the `best` rule, expected-score − argmax at t = 8 is −347, −404 and −365, all CIs below 0. The `product` rule appears to score best in the expected-score panel only because overconfidence turns D into argmax; the dashed argmax line in the plot sits above every curve.
 
 ## Decision
-Belief B in Phase 2–3: log-pooling with **β ≈ 0.9**, α fit on in-distribution data, plus argmax commit. Re-fit α and β on Mapillary graph episodes once they exist, since the correlation structure there will differ. Novelty weighting stays optional; the near-averaging result suggests it is worth trying.
+Belief B in Phase 2–3: log-pooling with **β ≈ 0.75** (not 0.9) and argmax commit, with α and β re-fit on Mapillary graph episodes, whose correlation structure will differ. When re-fitting, check calibration *per t* (signed gap), not just pooled NLL. Novelty weighting and a calibration-targeted fit of (α, β) are follow-ups. Because B's calibration is imperfect at small t, prefer a Φ_true form that does not depend on it (see PLAN.md §2 note).

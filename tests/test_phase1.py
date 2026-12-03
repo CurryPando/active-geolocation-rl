@@ -108,3 +108,19 @@ def test_cluster_bootstrap_wider_than_iid():
     m, lo, hi = cluster_bootstrap_ci(x, clusters, n_boot=2000)
     assert lo < m < hi
     assert hi - lo > 0.3  # ~50 effective samples, not 1000
+
+
+def test_spatial_components_never_share_images():
+    from georl.perception.multiview import spatial_components
+
+    rng = np.random.default_rng(6)
+    # two far-apart clusters, cross-sequence episodes reuse images within each cluster
+    lat = np.r_[rng.normal(0, 0.005, 200), rng.normal(40, 0.005, 200)]
+    lon = np.r_[rng.normal(0, 0.005, 200), rng.normal(40, 0.005, 200)]
+    seq = np.array([f"s{i}" for i in range(400)])
+    eps = build_episodes(lat, lon, seq, n_views=4, radius_km=3, mode="cross_sequence")
+    comp = spatial_components(eps, lat, lon, grid_deg=0.1)
+    assert len(np.unique(comp)) == 2  # one component per cluster
+    for c in np.unique(comp):
+        inside, outside = set(eps[comp == c].ravel()), set(eps[comp != c].ravel())
+        assert not inside & outside
