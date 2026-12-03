@@ -9,9 +9,11 @@ plan, hypotheses and kill criteria are in [PLAN.md](PLAN.md).
 Requires [uv](https://docs.astral.sh/uv/). This uses Python 3.11 for compatibility with the ML stack and Kaggle.
 
 ```powershell
-uv sync
+uv sync --extra embed
 uv run pytest -q
 ```
+
+The `embed` extra (torch, transformers, Pillow, pandas) is only needed for the embedding code and its tests. Without it, those tests are skipped. On Windows, PyPI's torch is CPU-only, which is fine for tests. Laptop-GPU training later needs the CUDA build.
 
 ## Layout
 
@@ -20,11 +22,13 @@ src/georl/
   geo.py             distances (WGS-84 geodesic for scoring, vectorised haversine for decoding)
   rewards/           GeoGuessr score S(d) = 5000·exp(-10d/D); Φ_true shaping potential
   envs/              shared env API + episode rules, ForcedCommitWrapper, ToyGraphEnv, Mapillary graph builder
-  perception/        belief state B (log-linear pooling, α/t^β), BeliefGuessProvider (belief + decoder D)
+  perception/        belief state B (log-linear pooling, α/t^β), BeliefGuessProvider (belief + decoder D),
+                     embed.py: zip-shard → CLIP embedding cache (inlined into the Kaggle notebook)
   decoders/          argmax and expected-score decoders (D)
   policies/          baselines (NeverMove, RandomWalk)
   eval/              episode harness, metrics, bootstrap CIs
-scripts/             CLI entry points (e.g. build_mapillary_graph.py)
+scripts/             CLI entry points (build_mapillary_graph.py, build_kaggle_notebook.py)
+notebooks/kaggle/    generated Kaggle notebooks (don't edit by hand; re-run the builder)
 experiments/         one dir per hypothesis; REGISTRY.md tracks status and verdicts
 tests/               pytest suite (no network, no data needed)
 ```
@@ -38,6 +42,17 @@ These mirror GeoGuesser Bench (arXiv 2611.02698), so raw numbers are comparable:
 - Timeouts, abstentions and unparseable answers score 0.
 
 `ForcedCommitWrapper` replaces those zero-score endings with decoder D's current guess, for *every* policy. That way an RL agent can't win just by learning not to time out. Every episode record carries both `score` (forced commit, the headline number) and `raw_score` (benchmark rules).
+
+## Caching StreetCLIP embeddings for OSV-5M (Kaggle)
+
+1. Upload `notebooks/kaggle/embed_osv5m.ipynb` to Kaggle (File → Import Notebook).
+2. Set Accelerator to GPU T4 x2 and Internet to On. Optionally add an `HF_TOKEN` secret.
+3. Set `SMOKE_TEST = True` and Run All once. Check the images/s figure.
+4. Set it back to `False`, then Save Version → Save & Run All.
+5. To continue in a later session, add the previous output as an input; finished shards are skipped.
+6. Download the output: `kaggle kernels output <user>/<slug> -p data/osv5m_streetclip`.
+
+The notebook is generated from `src/georl/perception/embed.py`. After changing that file, run `uv run python scripts/build_kaggle_notebook.py`; a test fails if the notebook is stale.
 
 ## Building a Mapillary graph (prototype)
 

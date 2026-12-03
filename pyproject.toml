@@ -10,8 +10,17 @@ dependencies = [
     "requests>=2.31",
 ]
 
-# Heavier stacks (torch / open_clip / OCR) are added per phase, when first needed,
-# so the core stays installable on the laptop and on Kaggle.
+# Heavier stacks are added per phase, as optional extras, when first needed.
+# Kaggle images already ship these; locally: `uv sync --extra embed`.
+[project.optional-dependencies]
+embed = [
+    "pillow>=10",
+    "torch>=2.2",
+    "transformers>=4.40",
+    "huggingface_hub>=0.23",
+    "pandas>=2.0",
+    "pyarrow>=14",
+]
 
 [dependency-groups]
 dev = ["pytest>=8"]

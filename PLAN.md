@@ -251,11 +251,13 @@ Three environments, kept cleanly separate as the review asked:
 **Phase 0: Setup (≈1–2 weeks)**
 - ✅ Literature claims verified (§10).
 - ✅ Repo skeleton, score function, `Φ_true`, forced-commit wrapper, eval harness, experiment registry, ToyGraphEnv. 27 tests pass (2026-12-02).
-- 🟡 Mapillary graph builder: written and unit-tested offline. **Still to do:** get a token and run it on about 10 locations to confirm the API fields and how many 360° panos are available.
-- 🟡 Email to the GeoGuesser Bench authors: drafted in `docs/outreach/geoguesser_bench_email.md`, **not sent**.
+- 🟡 Mapillary graph builder: works against the live API (tested on Paris only, 2026-12-02). **Still to do:** run it on about 10 diverse locations before Phase 2.
+- ✅ Email to the GeoGuesser Bench authors: sent 2026-12-02; waiting for a reply.
 
 **Phase 1: Perception, belief, decoder: H1, H2** *(laptop)*
 - Cache StreetCLIP embeddings for an OSV-5M subset. A ViT-L/336 in fp16 fits in 6 GB, and it can run overnight, or on Kaggle for larger subsets.
+  - 🟡 The Kaggle notebook is ready (`notebooks/kaggle/embed_osv5m.ipynb`, generated from `perception/embed.py`). It was tested end to end with a tiny CLIP on CPU, and StreetCLIP's config and the `test.csv` columns were checked against the real data. **It has not been run on Kaggle yet.** The default subset is the whole test set plus train shards 00–11.
+  - **Rule for Phase 1:** split train/validation **by `sequence`**, not by image. Frames from the same sequence are near-duplicates.
 - Geocells, the cell head, fusion variants (β sweep) and decoder D.
 - Output: static baseline, calibration-vs-views plots, decoder result.
 
