@@ -52,3 +52,21 @@ class RandomWalk:
             nid, _ = obs.neighbors[int(self._rng.integers(len(obs.neighbors)))]
             return Move(nid)
         return Rotate(float(self._rng.choice([-90.0, 90.0])))
+
+
+class LookAround:
+    """E1 baseline: rotate through all `n_headings` headings once, then commit decoder D's guess.
+
+    With 8 headings at 45° that is 7 Rotate steps, then a Commit.
+    """
+
+    def __init__(self, n_headings: int = 8):
+        self.n_headings = n_headings
+
+    def reset(self, seed: int | None = None) -> None:
+        pass
+
+    def act(self, obs: Observation, belief: GuessProvider) -> Action:
+        if obs.must_commit or obs.step >= self.n_headings - 1:
+            return Commit(*belief.guess())
+        return Rotate(360.0 / self.n_headings)

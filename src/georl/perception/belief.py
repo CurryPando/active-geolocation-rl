@@ -47,6 +47,11 @@ class LogPoolBelief:
     def probs(self) -> np.ndarray:
         return np.exp(self.log_probs())
 
+    @property
+    def view_sum(self) -> np.ndarray:
+        """Sum of the log-softmaxed views added so far (read-only copy)."""
+        return self._view_sum.copy()
+
     def entropy(self) -> float:
         """Diagnostic only. Never use it as a reward (geometry-blind and gameable, PLAN.md §2)."""
         lp = self.log_probs()

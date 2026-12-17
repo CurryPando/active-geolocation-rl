@@ -1,3 +1,3 @@
-from georl.policies.baselines import NeverMove, Policy, RandomWalk
+from georl.policies.baselines import LookAround, NeverMove, Policy, RandomWalk
 
-__all__ = ["NeverMove", "Policy", "RandomWalk"]
+__all__ = ["LookAround", "NeverMove", "Policy", "RandomWalk"]

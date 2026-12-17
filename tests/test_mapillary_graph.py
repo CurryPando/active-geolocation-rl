@@ -65,10 +65,28 @@ def test_bbox_order_and_size():
     assert (max_lat - min_lat) == pytest.approx(2 * 100 / 111_195, rel=1e-3)
 
 
-def test_fetch_requires_token(monkeypatch):
+def test_fetch_requires_token(monkeypatch, tmp_path):
     monkeypatch.delenv("MAPILLARY_TOKEN", raising=False)
-    with pytest.raises(RuntimeError):
+    monkeypatch.chdir(tmp_path)  # away from any real .env in the repo
+    with pytest.raises(RuntimeError, match=".env"):
         fetch_panos(bbox_around(*ORIGIN, 50))
+
+
+def test_token_from_env_file(monkeypatch, tmp_path):
+    from georl.envs.mapillary_graph import mapillary_token, token_from_env_file
+
+    monkeypatch.delenv("MAPILLARY_TOKEN", raising=False)
+    sub = tmp_path / "a" / "b"
+    sub.mkdir(parents=True)
+    (tmp_path / ".env").write_text('# comment\nOTHER=1\nexport MAPILLARY_TOKEN="MLY|abc"\n', encoding="utf-8")
+    assert token_from_env_file(sub) == "MLY|abc"  # found in a parent directory
+    monkeypatch.chdir(sub)
+    assert mapillary_token() == "MLY|abc"
+    monkeypatch.setenv("MAPILLARY_TOKEN", "MLY|env")
+    assert mapillary_token() == "MLY|env"  # the environment variable wins
+    assert mapillary_token("MLY|explicit") == "MLY|explicit"
+    (sub / ".env").write_text("OTHER=1\n", encoding="utf-8")
+    assert token_from_env_file(sub) is None  # the nearest .env decides
 
 
 def test_fetch_sends_token_in_header_not_url():

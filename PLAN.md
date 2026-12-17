@@ -276,7 +276,60 @@ Three environments, kept cleanly separate as the review asked:
 
 **Phase 2: Environment + headroom: H0a, H0b** *(laptop; Kaggle for bulk embedding if needed)*
 - Build E1/E2 graphs and cache A and A2 outputs per node × heading.
-- Never-move, look-only, random, greedy and oracle policies, plus the OCR clue study.
+  - Graph pipeline written (2026-12-08; `scripts/phase2/`, logic in `georl.envs.mapillary_build` / `pano_render`). It has four stages, each resumable: `sample_seeds` → `build_graphs` → `render_views` → `embed_views`.
+    - ✅ Seeds: 900 from OSV-5M test locations across 153 countries, capped at 12 per country, ≥ 5 km apart, and ≥ 2 km from every OSV-5M train image (leak guard).
+      - **Bias to report:** the 2 km rule skews seeds toward sparsely covered areas.
+    - Live smoke test (2026-12-14, 10 seeds) found two problems:
+      - **9 of 10 seeds had no 360 pano within 800 m.** Fix: search 3 km around each seed and recentre on the densest pano spot. The OSV-5M leak check now runs on the built graph's nodes (≥ 1 km) rather than the seed.
+      - **The one graph built was a clump.** Four drives of the same motorway gave 30 nodes within 39 m, with degree up to 10. Fix: thin to one node per 10 m across *all* sequences, not per sequence.
+    - ✅ Compass convention confirmed from the contact sheet: views along an edge's bearing look down the road.
+    - Second smoke test (seeds 0010–0019): 1 of 10 ok. The 3 km search works (0010 found 1,386 panos), so the empty seeds are real: **about 10% of OSV-5M seeds have 360 coverage within 3 km.** The one ok graph was a single straight road.
+    - Response (option A; option B was seeding from Mapillary's coverage tiles):
+      - 4,000 seeds from 201 countries, interleaved by country (seed cap 40).
+      - At most 8 ok locations per country in `build_graphs`.
+      - Recentring prefers spots where several drives meet, i.e. junctions.
+      - The first run is archived in `data/mapillary/_archive/`.
+    - **Bias to report:** yield is uneven by country (360 contributors cluster).
+    - **Bulk build v1** (2026-12-16; 10 m spacing, ≤ 30 nodes): 284 ok in 95 countries.
+      - 39 of those countries have only 1 location. By region: Europe 116, Asia 65, Americas 56, Africa and Middle East 40, Oceania 7.
+      - All graphs are ≥ 1.02 km from any OSV-5M train image.
+      - **Too small to say much about movement:** each graph covers about 300 m of road, and 187 of 284 have no junction (median 1 drive).
+    - **v2 defaults:** 20 m spacing, ≤ 60 nodes (about 1.2 km of road), 30 m links (must exceed the spacing, or crossing roads disconnect).
+      - `--rebuild` archives v1 and re-attempts only the 661 seeds whose search found any pano.
+      - The 3 km search now shrinks on HTTP 5xx too. It had failed on 60 busy European seeds.
+    - **Bulk build v2 (2026-12-16):** 300 ok in 95 countries (stopped at `--target-ok 300`); rejected 87 train_leak, 114 too_small, 43 no_panos.
+      - Nodes median 36 (37 graphs hit the 60 cap); edge median 22.6 m; extent median 333 m (p10–p90 268–506 m).
+      - All graphs connected; hop diameter median 31 (p10–p90 24–43), so a 40-step budget can cross most graphs once.
+      - **Junctions still scarce:** 131 of 300 have ≥ 1 (v1: 97), 102 have ≥ 3, 48 have ≥ 10. 169 have none, 122 of them a single drive. This is the structure of 360° coverage (one contributor driving one road), not a build setting.
+      - Captures skew recent: 145 of 300 latest-captured in 2025–2026.
+      - All ≥ 1.0 km from train (median 2.6 km); leak rejects had median 0.16 km.
+    - **Render v2:** 300 locations × 8 headings, 93k views, 3.3 GB. 4 locations had whole drives with no thumbnail of any size (Mapillary lists them as 360° but serves nothing).
+      - `render_views.py` now trims a graph to its largest connected set of rendered nodes, or marks it `render_failed` under 25 nodes. 2582 trimmed 38 → 32 nodes; 0213, 1173, 2610 dropped. Backfill with `build_graphs.py --target-ok 300`.
+    - **Embed v2:** 297 locations, 92,864 views, StreetCLIP fp16 768-d, 147 MB. Every shard matches its zip's view list; all finite and unit-norm. Same-node views have cosine 0.93 vs 0.76 for random pairs.
+    - Optional: backfill 3 locations to reach 300 (`build_graphs.py --target-ok 300`, render, embed).
+    - **Duplicate dropped:** 0589 and 3576 (Morocco) recentred onto the same spot and shared 28 panos; 3576 is marked `overlap`. `build_graphs.py` now rejects any graph with a node < 1 km from an accepted location (`--min-loc-sep-km`). 296 locations remain.
+    - **Cell log-probs cached:** `cache_cell_logp.py` runs a Phase 1 head (seed 0, its fitted temperature) over all 92,640 views → `data/mapillary/cell_logp/s0.npy` (fp16, 593 MB, memory-mapped). Swapping heads means re-running this, not re-embedding.
+    - **Envs built:** `georl/envs/mapillary_env.py`: `MapillaryWorld` (loads once, shared) and `PanoGraphEnv`, with `make_e1` (rotate, zoom) and `make_e2` (also move). 8 headings at 45°; truth = start node; after a move the camera faces the travel direction; illegal moves/zooms cost a step. `reset_to(loc, node, heading)` for matched evaluation sweeps. `LookAround` baseline added.
+    - **Smoke check (not a result):** budget 40, argmax decoder, 3 random starts × 296 locations, episode-level CIs (too narrow: starts within a location are correlated).
+
+      | Policy | All | Single-road | Junction |
+      |---|---|---|---|
+      | Never move | 2576 | 2463 | 2720 |
+      | Look around 8 headings (E1) | 2973 | 2868 | 3108 |
+      | Random walk 8 steps (E2) | 2991 | 2930 | 3069 |
+      | Random walk 39 steps (E2) | 3061 | 2986 | 3156 |
+
+      Looking around adds ~400 points over the first view; random movement adds ≤ ~90 more, within noise. Single-view scores sit well below OSV-5M test (3596).
+    - **Baseline study / H0a done (2026-12-16): promising.** `scripts/phase2/baseline_study.py`, `experiments/H0a_headroom/`. Budget 40, 148 eval locations × 5 starts, 3 head seeds, cluster CIs over locations:
+      - Never move 2436 → look around 2869 → frontier explorer (1 heading per node, 39 steps) 3153 → oracle E2 3669.
+      - Movement headroom (oracle E2 − E1) +436 [+339, +538]; a luck-only null control gives +66.
+      - Confidence stop (τ = 4500) matches the frontier explorer with 25 steps instead of 39: the "when to stop" baseline H5 must beat.
+      - Walking ahead beats turning around at every budget; junction graphs gain more, single roads still gain.
+    - **α/β re-fit on Mapillary (2026-12-16):** `scripts/phase2/fit_fusion.py`, `experiments/H2_fusion/results_mapillary.md`. β = 0.9, α = 0.36 on all 3 heads and both look / walk sequences; self-assessed score within ~100 points of realised from t = 1 to 24. The Phase 1 values (0.45, 0.75) over-predict by ~830 points at t = 24.
+      - **But the calibrated belief is a worse stopping signal:** confidence stop needs 22 steps for 3106 points vs 12.7 with the Phase 1 values, and falls below a fixed budget. Calibration ≠ stopping value.
+      - Use (0.36, 0.90) for anything that reads probabilities (smooth Φ_true for H4, belief summaries). Keep the Phase 1-parameter confidence stop as the H5 baseline to beat. `baseline_study.py --fusion {mapillary,phase1}` switches.
+    - Next: H0b (OCR clue study), then Tier-S PPO (H4/H5) against these baselines.
+- ~~Never-move, look-only, random, greedy and oracle policies~~ (done, see H0a), plus the OCR clue study.
 - **Gate:** apply the decision table in §3.
 
 **Phase 3: Tier-S RL: H4, H5, H7** *(laptop)*

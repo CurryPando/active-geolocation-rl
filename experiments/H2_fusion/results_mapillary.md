@@ -1,0 +1,52 @@
+# H2 follow-up: (α, β) re-fit on Mapillary view sequences (written by `scripts/phase2/fit_fusion.py`)
+
+Head seeds [0, 1, 2]; calibration / evaluation halves of the 296 locations as in H0a; 5 starts each. `look` = the 8 start headings (E1); `walk` = the first 24 views of the 1-heading frontier explorer (E2). Metrics on the evaluation half, mean over seeds. True cell = nearest cell centre.
+
+Score calibration: `pred` is the belief's self-assessed E[S] of its argmax guess, `real` the realised score; score-ECE is the mean |pred − real| over 10 equal-count bins.
+
+## look
+
+| Rule | α | β | NLL t=1 | NLL t=4 | NLL t=8 | gap t=1 | gap t=4 | gap t=8 | pred/real t=1 | pred/real t=4 | pred/real t=8 | score-ECE t=1 | score-ECE t=4 | score-ECE t=8 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| look best β | 0.367 | 0.90 | 5.33 | 4.91 | 4.76 | -0.006 | -0.023 | -0.020 | 2466/2436 | 2646/2753 | 2779/2869 | 200 | 231 | 276 |
+| look β=0.7 | 0.281 | 0.70 | 5.42 | 4.91 | 4.79 | -0.035 | -0.021 | +0.003 | 1985/2436 | 2664/2753 | 3017/2869 | 458 | 217 | 251 |
+| walk best β | 0.358 | 0.90 | 5.33 | 4.92 | 4.77 | -0.009 | -0.026 | -0.024 | 2420/2436 | 2602/2753 | 2737/2869 | 198 | 246 | 286 |
+| walk β=0.7 | 0.225 | 0.70 | 5.62 | 5.00 | 4.78 | -0.051 | -0.048 | -0.030 | 1601/2436 | 2270/2753 | 2652/2869 | 835 | 509 | 320 |
+| joint best β | 0.360 | 0.90 | 5.33 | 4.91 | 4.77 | -0.008 | -0.025 | -0.023 | 2432/2436 | 2613/2753 | 2748/2869 | 195 | 241 | 282 |
+| joint β=0.7 | 0.237 | 0.70 | 5.56 | 4.97 | 4.77 | -0.048 | -0.042 | -0.023 | 1688/2436 | 2365/2753 | 2742/2869 | 748 | 416 | 282 |
+| H2 sublinear 0.75 (same-seq calib) | 0.450 | 0.75 | 5.43 | 5.14 | 5.15 | +0.026 | +0.048 | +0.075 | 2820/2436 | 3283/2753 | 3529/2869 | 400 | 530 | 660 |
+| H2 best (same-seq calib) | 0.591 | 0.95 | 5.80 | 5.14 | 4.95 | +0.081 | +0.047 | +0.045 | 3251/2436 | 3277/2753 | 3340/2869 | 816 | 524 | 472 |
+
+## walk
+
+| Rule | α | β | NLL t=1 | NLL t=8 | NLL t=16 | NLL t=24 | gap t=1 | gap t=8 | gap t=16 | gap t=24 | pred/real t=1 | pred/real t=8 | pred/real t=16 | pred/real t=24 | score-ECE t=1 | score-ECE t=8 | score-ECE t=16 | score-ECE t=24 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| look best β | 0.367 | 0.90 | 5.33 | 4.65 | 4.55 | 4.49 | -0.006 | -0.028 | -0.032 | -0.031 | 2466/2436 | 2889/3007 | 3029/3095 | 3112/3120 | 200 | 225 | 184 | 226 |
+| look β=0.7 | 0.281 | 0.70 | 5.42 | 4.68 | 4.70 | 4.74 | -0.035 | -0.003 | +0.024 | +0.044 | 1985/2436 | 3125/3007 | 3447/3095 | 3620/3120 | 458 | 146 | 354 | 501 |
+| walk best β | 0.358 | 0.90 | 5.33 | 4.65 | 4.55 | 4.49 | -0.009 | -0.032 | -0.036 | -0.036 | 2420/2436 | 2846/3007 | 2987/3095 | 3072/3120 | 198 | 251 | 212 | 208 |
+| walk β=0.7 | 0.225 | 0.70 | 5.62 | 4.66 | 4.56 | 4.54 | -0.051 | -0.039 | -0.021 | -0.004 | 1601/2436 | 2761/3007 | 3127/3095 | 3326/3120 | 835 | 321 | 164 | 250 |
+| joint best β | 0.360 | 0.90 | 5.33 | 4.65 | 4.55 | 4.49 | -0.008 | -0.031 | -0.035 | -0.035 | 2432/2436 | 2857/3007 | 2998/3095 | 3083/3120 | 195 | 244 | 207 | 212 |
+| joint β=0.7 | 0.237 | 0.70 | 5.56 | 4.65 | 4.58 | 4.57 | -0.048 | -0.031 | -0.011 | +0.007 | 1688/2436 | 2852/3007 | 3207/3095 | 3401/3120 | 748 | 245 | 168 | 305 |
+| H2 sublinear 0.75 (same-seq calib) | 0.450 | 0.75 | 5.43 | 5.05 | 5.21 | 5.32 | +0.026 | +0.074 | +0.099 | +0.117 | 2820/2436 | 3619/3007 | 3832/3095 | 3951/3120 | 400 | 611 | 737 | 831 |
+| H2 best (same-seq calib) | 0.591 | 0.95 | 5.80 | 4.85 | 4.75 | 4.68 | +0.081 | +0.042 | +0.034 | +0.032 | 3251/2436 | 3440/3007 | 3511/3095 | 3557/3120 | 816 | 432 | 416 | 438 |
+
+## Summary (2026-12-16)
+
+- **Fit:** β = 0.9, α = 0.36 on every head seed (α 0.352–0.366 joint) and on both sequence types (look 0.367, walk 0.358). Phase 1's OSV-5M fits do not transfer.
+- **Calibrated in score space:** self-assessed vs realised score stays within ~100 points from t = 1 to t = 24 (walk: 2432/2436 → 3083/3120). Top-1 gap −0.01 to −0.04 (slightly underconfident).
+- **Phase 1 values (α 0.45, β 0.75) are overconfident on Mapillary:** at t = 24 the belief predicts 3951 and gets 3120; top-1 gap +0.12, and NLL *rises* after t = 8.
+- Argmax decoding does not depend on (α, β) without a prior, so scores of non-stopping policies are unchanged.
+
+## Consequence for the confidence stop (baseline study re-run, `experiments/H0a_headroom/results_refit.md`)
+
+Calibration made the stopping rule *worse*. Score vs mean steps, scan-1 confidence stop, evaluation half:
+
+| Belief for the stop | ~2 steps | ~8 steps | ~13 steps | ~25 steps | best |
+|---|---|---|---|---|---|
+| Phase 1 (0.45, 0.75), overconfident | 2782 (1.9) | 2996 (7.5) | 3106 (12.7) | 3147 (25.3) | 3147 (25.3) |
+| Mapillary fit (0.36, 0.90), calibrated | 2698 (2.2) | 2945 (8.7) | 3031 (13.5) | 3131 (27.3) | 3152 (37.1) |
+| Fixed budget, frontier scan 1 (no stopping) | — | 3018 (8) | 3098 (16) | 3117 (24) | 3163 (32) |
+
+The calibrated stop is dominated by a fixed budget; the Phase 1 stop is on or slightly above it (3106 in 12.7 steps vs 3098 in 16). A good stopping signal needs to *rank* episodes by how much more evidence would help; with β = 0.9 the self-assessed score saturates as views accumulate (α/t^β shrinks the pooled evidence almost as fast as it grows), so it separates "settled" from "still ambiguous" episodes less well than β = 0.75. Calibration and stopping value are different properties.
+
+**Decision:** use (0.36, 0.90) wherever probabilities are read as probabilities (smooth Φ_true, belief summaries, expected-score decoding). For the stopping *baseline* that H5 must beat, keep the stronger Phase 1-parameter stop (3106 at 12.7 steps), and report both.
