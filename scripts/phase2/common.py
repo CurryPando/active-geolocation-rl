@@ -26,6 +26,7 @@ MANIFEST = DATA / "manifest.jsonl"
 GRAPHS = DATA / "graphs"
 VIEWS = DATA / "views"
 EMB = DATA / "emb"
+OCR = DATA / "ocr"
 EMB_SPLIT = "mly"  # embed.py shard name: emb_mly_<int(loc_id)>.npy
 
 
@@ -82,3 +83,14 @@ def _jsonable(x: Any) -> Any:
     if hasattr(x, "item"):
         return x.item()
     raise TypeError(f"not JSON serialisable: {type(x)}")
+
+
+def split_locations(loc_ids: list[str], split_seed: int = 0) -> tuple[list[str], list[str]]:
+    """(calibration, evaluation) halves, each in permutation order. Same rule as
+    baseline_study.py: permute MapillaryWorld.loc_ids with `split_seed`, first half = calibration."""
+    import numpy as np
+
+    perm = np.random.default_rng(split_seed).permutation(len(loc_ids))
+    order = [loc_ids[i] for i in perm]
+    half = len(loc_ids) // 2
+    return order[:half], order[half:]

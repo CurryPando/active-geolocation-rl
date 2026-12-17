@@ -328,8 +328,12 @@ Three environments, kept cleanly separate as the review asked:
     - **α/β re-fit on Mapillary (2026-12-16):** `scripts/phase2/fit_fusion.py`, `experiments/H2_fusion/results_mapillary.md`. β = 0.9, α = 0.36 on all 3 heads and both look / walk sequences; self-assessed score within ~100 points of realised from t = 1 to 24. The Phase 1 values (0.45, 0.75) over-predict by ~830 points at t = 24.
       - **But the calibrated belief is a worse stopping signal:** confidence stop needs 22 steps for 3106 points vs 12.7 with the Phase 1 values, and falls below a fixed budget. Calibration ≠ stopping value.
       - Use (0.36, 0.90) for anything that reads probabilities (smooth Φ_true for H4, belief summaries). Keep the Phase 1-parameter confidence stop as the H5 baseline to beat. `baseline_study.py --fusion {mapillary,phase1}` switches.
-    - Next: H0b (OCR clue study), then Tier-S PPO (H4/H5) against these baselines.
-- ~~Never-move, look-only, random, greedy and oracle policies~~ (done, see H0a), plus the OCR clue study.
+    - **H0b done (2026-12-17): inconclusive, at the edge of small.** `scripts/phase2/ocr_panos.py`, `scripts/phase2/h0b_study.py`, `src/georl/symbolic/`, `experiments/H0b_semantic/`. EasyOCR (12 script families) on original panos; clues → country sets; parameters frozen on 30 calibration locations, verdict on 100 eval locations × 5 starts × 3 seeds.
+      - Clues on top of every view within 10 hops: +23 [+3, +51]; correcting clue within 10 hops when A's country is wrong: 6.2% [2.4, 11.0].
+      - Text is rare in reach (any clue within 10 hops: 16% of starts). A precision oracle gives the same gain, so recall, not precision, is the limit.
+      - Gate (§3): H0a promising → full plan proceeds. A2 is not required for the M1 belief; keep it optional and revisit with a better reader or text-dense locations.
+    - Next: Tier-S PPO (H4/H5) against the H0a baselines.
+- ~~Never-move, look-only, random, greedy and oracle policies~~ (done, see H0a), ~~plus the OCR clue study~~ (done, see H0b).
 - **Gate:** apply the decision table in §3.
 
 **Phase 3: Tier-S RL: H4, H5, H7** *(laptop)*

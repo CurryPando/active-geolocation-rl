@@ -84,7 +84,9 @@ class MapillaryWorld:
         cells_path = Path(self.head_meta["cells"])
         if not cells_path.is_absolute():
             cells_path = self.root / cells_path
-        self.cells = np.asarray(json.loads(cells_path.read_text(encoding="utf-8"))["centers"], dtype=float)
+        cells_json = json.loads(cells_path.read_text(encoding="utf-8"))
+        self.cells = np.asarray(cells_json["centers"], dtype=float)
+        self.cell_keys: list[str] | None = cells_json.get("keys")  # "CC|region"; country = prefix
         if len(self.cells) != self.n_cells:
             raise ValueError(f"{cells_path} has {len(self.cells)} cells but the cache has {self.n_cells}")
 
