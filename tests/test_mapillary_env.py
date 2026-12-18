@@ -218,3 +218,75 @@ def test_donor_env_serves_another_locations_views(world_dir):
     # c-34 is index 2 of sorted(a,b,c,d) -> donor c48, whose north view points at cell 0, not the true cell 1
     assert int(np.argmax(obs.features["cell_loglik"])) == 0
     assert env.truth == (world.locations["0001"].graph.nodes["c-34"].lat, world.locations["0001"].graph.nodes["c-34"].lon)
+
+
+def test_destination_is_at_the_requested_distance():
+    from georl.geo import destination, haversine_km
+
+    for origin in [(48.0, 11.0), (-33.9, 151.2), (64.1, -21.9), (0.0, 179.9)]:
+        for brg in (0.0, 73.0, 181.0, 300.0):
+            for r in (0.0, 120.0, 1500.0, 9000.0):
+                p = destination(origin, brg, r)
+                assert abs(float(haversine_km(origin[0], origin[1], p.lat, p.lon)) - r) < 1e-6 * max(r, 1.0) + 1e-6
+
+
+def test_surrogate_env_keeps_views_and_moves_truth(world_dir):
+    from georl.envs.mapillary_env import SurrogateTruthPanoGraphEnv
+    from georl.geo import haversine_km
+
+    world = MapillaryWorld(world_dir)
+    real = make_e2(world, 10)
+    radii = [250.0, 800.0, 2000.0]
+    e1 = SurrogateTruthPanoGraphEnv(world, 10, allow_move=False, radii_km=radii)
+    e2 = SurrogateTruthPanoGraphEnv(world, 10, allow_move=True, radii_km=radii)
+    o_real = real.reset_to("0000", start_node="b48", heading_deg=90.0)
+    o1 = e1.reset_to("0000", start_node="b48", heading_deg=90.0)
+    o2 = e2.reset_to("0000", start_node="b48", heading_deg=90.0)
+    np.testing.assert_array_equal(o1.features["cell_loglik"], o_real.features["cell_loglik"])
+    t = real.truth
+    d = float(haversine_km(t.lat, t.lon, e1.truth.lat, e1.truth.lon))
+    assert e1.surrogate_km in radii and abs(d - e1.surrogate_km) < 1e-3
+    assert e1.truth == e2.truth  # paired: same start -> same surrogate in E1 and E2
+    e2.reset_to("0000", start_node="b48", heading_deg=90.0)
+    assert e1.truth == e2.truth  # deterministic across resets
+    with pytest.raises(ValueError):
+        SurrogateTruthPanoGraphEnv(world, 10, radii_km=[])
+
+
+def test_band_donor_env(world_dir):
+    from georl.envs.mapillary_env import BandDonorPanoGraphEnv
+
+    world = MapillaryWorld(world_dir)
+    # both fixture locations are country XX: no donor from another country
+    env = BandDonorPanoGraphEnv(world, 10, min_km=0.0, max_km=30000.0)
+    assert not env.covers("0000") and not env.covers("0001")
+    world.locations["0001"].country = "YY"
+    env = BandDonorPanoGraphEnv(world, 10, min_km=0.0, max_km=30000.0)
+    assert env.donor == {"0000": "0001", "0001": "0000"} and env.donor_km["0000"] > 15000
+    far = BandDonorPanoGraphEnv(world, 10, min_km=300.0, max_km=1500.0)
+    assert not far.covers("0000")
+
+
+def test_arrive_offset_turns_the_camera_after_a_move(world_dir):
+    from georl.envs.mapillary_env import PanoGraphEnv
+
+    world = MapillaryWorld(world_dir)
+    for off, want in ((0.0, 90.0), (90.0, 180.0), (180.0, 270.0)):
+        env = PanoGraphEnv(world, 10, allow_move=True, arrive_offset_deg=off)
+        env.reset_to("0000", start_node="a48", heading_deg=0.0)
+        r = env.step(Move("b48"))  # b is east of a: travel bearing 90
+        assert r.obs.heading_deg == want
+
+
+def test_road_angle(world_dir):
+    from georl.envs.mapillary_env import road_angle_deg
+
+    loc = MapillaryWorld(world_dir).locations["0000"]
+    # a48 has one edge, to b48 (east): east/west views run along the road, north/south views face the side
+    assert road_angle_deg(loc, "a48", 90.0) == pytest.approx(0.0, abs=1e-3)
+    assert road_angle_deg(loc, "a48", 270.0) == pytest.approx(0.0, abs=1e-3)
+    assert road_angle_deg(loc, "a48", 0.0) == pytest.approx(90.0, abs=1e-3)
+    assert road_angle_deg(loc, "a48", 45.0) == pytest.approx(45.0, abs=1e-3)
+    # b48 is a junction with an east-west road and a road north: no view is more than 45° off a road
+    assert road_angle_deg(loc, "b48", 0.0) == pytest.approx(0.0, abs=1e-3)
+    assert road_angle_deg(loc, "b48", 45.0) == pytest.approx(45.0, abs=1e-3)

@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import json
 import zipfile
+import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Sequence
@@ -41,7 +42,7 @@ import numpy as np
 from georl.envs.base import Abstain, Commit, EpisodeEnv, Invalid, Move, Observation, Rotate, Zoom
 from georl.envs.mapillary_graph import PanoGraph, read_graph_meta
 from georl.envs.pano_render import parse_view_id, view_id
-from georl.geo import LatLon
+from georl.geo import LatLon, destination, haversine_km
 
 DEFAULT_ROOT = Path(__file__).resolve().parents[3] / "data" / "mapillary"
 
@@ -122,11 +123,13 @@ class PanoGraphEnv(EpisodeEnv):
     """E2 (`allow_move=True`) or E1 (`allow_move=False`) over a MapillaryWorld."""
 
     def __init__(self, world: MapillaryWorld, step_budget: int = 40, allow_move: bool = True,
-                 serve_images: bool = False, start: str = "random"):
+                 serve_images: bool = False, start: str = "random", arrive_offset_deg: float = 0.0):
         super().__init__(step_budget)
         if start not in ("random", "center"):
             raise ValueError("start must be 'random' or 'center'")
         self.world, self.allow_move, self.serve_images, self.start = world, allow_move, serve_images, start
+        # ABLATION ONLY (H0a heading study): after a move the camera faces travel + this offset, not travel.
+        self.arrive_offset_deg = float(arrive_offset_deg)
         base = (Commit, Abstain, Invalid, Rotate, Zoom)
         self.supported_actions = base + ((Move,) if allow_move else ())
         self.location: Location | None = None
@@ -184,7 +187,7 @@ class PanoGraphEnv(EpisodeEnv):
             nbrs = loc.graph.edges.get(self._node, {})
             if action.neighbor_id not in nbrs:
                 return {"error": f"{action.neighbor_id} is not adjacent to {self._node}"}
-            self._h = _nearest_index(loc.headings, nbrs[action.neighbor_id])
+            self._h = _nearest_index(loc.headings, nbrs[action.neighbor_id] + self.arrive_offset_deg)
             self._node = action.neighbor_id
             return {}
         return {"error": f"unsupported action {action!r}"}
@@ -275,6 +278,84 @@ class DonorPanoGraphEnv(PanoGraphEnv):
             theirs = sorted(self.world.locations[self.donor[loc]].graph.nodes)
             m = self._node_maps[loc] = {n: theirs[i % len(theirs)] for i, n in enumerate(mine)}
         return self.world.view_logp(view_id(m[node], heading, zoom))
+
+
+class BandDonorPanoGraphEnv(DonorPanoGraphEnv):
+    """NULL CONTROL, cross-check for the surrogate null: donors restricted to a distance band.
+
+    Like `DonorPanoGraphEnv`, but each location's donor is drawn from locations in *another
+    country* whose centroid lies `min_km`–`max_km` away, so the donor's evidence lands in a
+    score regime closer to the real one. Donors may repeat. Locations with no candidate have
+    no donor: `covers(loc)` is False and they must be skipped (a biased subset).
+    """
+
+    def __init__(self, world: MapillaryWorld, step_budget: int = 40, allow_move: bool = True, seed: int = 0,
+                 min_km: float = 300.0, max_km: float = 1500.0, **kw):
+        PanoGraphEnv.__init__(self, world, step_budget, allow_move, **kw)
+        ids = list(world.loc_ids)
+        cent = np.array([location_centroid(world.locations[i]) for i in ids])
+        rng = np.random.default_rng(seed)
+        self.donor, self.donor_km = {}, {}
+        for i, a in enumerate(ids):
+            d = haversine_km(cent[i, 0], cent[i, 1], cent[:, 0], cent[:, 1])
+            ok = [j for j in range(len(ids)) if min_km <= d[j] <= max_km
+                  and world.locations[ids[j]].country != world.locations[a].country]
+            if ok:
+                j = ok[int(rng.integers(len(ok)))]
+                self.donor[a], self.donor_km[a] = ids[j], float(d[j])
+        self._node_maps = {}
+
+    def covers(self, loc_id: str) -> bool:
+        return loc_id in self.donor
+
+
+class SurrogateTruthPanoGraphEnv(PanoGraphEnv):
+    """NULL CONTROL in the real score regime: real views, a surrogate truth.
+
+    The views, graph and moves are the location's own, but the target is moved to a point
+    `r` km from the start node in a uniformly random direction, with `r` drawn from
+    `radii_km` (e.g. real look-around errors on the calibration half). The evidence keeps its
+    real structure and its real distance to the target, but it says nothing about *which
+    direction* the target lies, so an oracle's gain here is luck in roughly the real regime.
+    The draw is seeded by (seed, location, start node, start heading), so E1 / E2 / look-around
+    runs of the same start share one surrogate (paired contrasts).
+    """
+
+    def __init__(self, world: MapillaryWorld, step_budget: int = 40, allow_move: bool = True,
+                 radii_km: Sequence[float] = (500.0,), seed: int = 0, **kw):
+        super().__init__(world, step_budget, allow_move, **kw)
+        self.radii_km = np.asarray(radii_km, dtype=float)
+        if self.radii_km.size == 0 or np.any(self.radii_km < 0):
+            raise ValueError("radii_km must be non-empty and non-negative")
+        self.seed = int(seed)
+        self.surrogate_km: float | None = None
+
+    def _reset_world(self, rng: np.random.Generator) -> LatLon:
+        real = super()._reset_world(rng)
+        key = f"{self.seed}|{self.location.loc_id}|{self._node}|{self._h}".encode()
+        r_rng = np.random.default_rng(zlib.crc32(key))
+        self.surrogate_km = float(self.radii_km[int(r_rng.integers(self.radii_km.size))])
+        return destination(real, float(r_rng.uniform(0.0, 360.0)), self.surrogate_km)
+
+
+def road_angle_deg(loc: Location, node: str, heading_deg: float) -> float | None:
+    """Angle in [0, 90] between a view heading and the nearest road axis at `node`.
+
+    The road axis is taken from the graph's edge bearings (either direction), not from the
+    pano's capture compass. 0 = looking along a road, 90 = perpendicular to every road at the
+    node. None for a node with no edges.
+    """
+    brgs = list(loc.graph.edges.get(node, {}).values())
+    if not brgs:
+        return None
+    d = np.abs((heading_deg - np.asarray(brgs, dtype=float) + 180.0) % 360.0 - 180.0)  # [0, 180]
+    return float(np.min(np.minimum(d, 180.0 - d)))
+
+
+def location_centroid(loc: Location) -> tuple[float, float]:
+    pts = np.array([(n.lat, n.lon) for n in loc.graph.nodes.values()])
+    c = pts.mean(0)
+    return float(c[0]), float(c[1])
 
 
 def make_e1(world: MapillaryWorld, step_budget: int = 40, **kw) -> PanoGraphEnv:

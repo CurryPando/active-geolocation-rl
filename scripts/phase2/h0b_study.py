@@ -23,6 +23,10 @@ locations only (--tune), then frozen and applied to the evaluation locations (--
     uv run --extra embed python scripts/phase2/h0b_study.py --eval
     uv run --extra embed --extra ocr python scripts/phase2/h0b_study.py --audit calib
     uv run --extra embed python scripts/phase2/h0b_study.py --diagnostic      # exploratory, after --eval
+    uv run --extra embed python scripts/phase2/h0b_study.py --diag-robustness # exploratory, after --eval
+    uv run --extra embed python scripts/phase2/h0b_study.py --budget-matched  # exploratory, needs logged frontier views
+
+views(d) is a reach-ball ceiling (every node within d hops, all headings), not a budget-limited agent.
 """
 
 from __future__ import annotations
@@ -404,6 +408,221 @@ def diagnostic(args) -> None:
     print("->", dest)
 
 
+UNSUPPORTED_SCRIPT_CC = ("GR", "IL", "GE", "KH", "LA", "LK", "BT")  # no EasyOCR model for their script (README)
+EPS_SWEEP = (0.2, 0.05, 0.01, 1e-4)  # 1e-4 is close to a hard country filter
+
+
+def _with_eps(p: Params, eps: float) -> Params:
+    return Params(**{**asdict(p), "eps": eps})
+
+
+def _gsem_row(df: pd.DataFrame) -> tuple[str, str, str, str]:
+    g = df.assign(g=lambda t: t.s_views_clues - t.s_views, g8=lambda t: t.s_start8_clues - t.s_start8)
+    x = g[g.d == PRIMARY_D]
+    return fmt(ci(x, "g")), fmt(ci(x, "g8")), pct(ci(x[x.a_wrong], "correcting")), pct(ci(x, "misleading"))
+
+
+def robustness(args) -> None:
+    """Exploratory, NOT part of the pre-registered test: is the H0b result robust, and what drives it?
+
+    Added after the external review (docs/Phase2_critique.md, point 3). Writes results_robustness.md with
+    (1) per-location concentration of G_sem(10), (2) an eps sweep for the frozen clues and the precision oracle,
+    (3) every parameter setting that tied with the frozen one on calibration, re-scored on eval, and
+    (4) the composition of the calibration and evaluation locations.
+    """
+    p = Params(**json.loads((OUT / "params.json").read_text(encoding="utf-8")))
+    locs, vis, ocr, truth = setup("eval", args.n_eval, args.seeds, args.starts)
+    gaz = load_gazetteer()
+    clues = {l: node_clues(ocr[l][0], p, gaz) for l in locs}
+    oracle = {l: {n: [c for c in cl if truth[l] in c.countries] for n, cl in nc.items()} for l, nc in clues.items()}
+    df = evaluate(vis, clues, truth, p)
+    L = ["# H0b robustness (eval split, exploratory)", "",
+         "Not part of the pre-registered test. Added after the external review (`docs/Phase2_critique.md`, point 3). "
+         f"`views(d)` is a **reach-ball ceiling**: all 8 headings of every node within d hops, pooled. It is not a "
+         f"budget-40 agent. Frozen parameters: `{asdict(p)}`.", ""]
+
+    # (1) concentration
+    x = df[df.d == PRIMARY_D].assign(g=lambda t: t.s_views_clues - t.s_views)
+    per_loc = x.groupby("loc").agg(g=("g", "mean"), views=("s_views", "mean"), clued=("s_views_clues", "mean"))
+    nz = per_loc[per_loc.g.abs() > 1e-6].sort_values("g", ascending=False)
+    total = per_loc.g.sum()
+    top3 = nz.g.head(3).sum()
+    seed0 = {k: v for k, v in vis["tab"].items() if k[0] == args.seeds[0]}
+    L += ["## 1. Where G_sem(10) comes from", "",
+          f"{len(nz)} of {len(per_loc)} locations have a non-zero G_sem(10) ({(nz.g > 0).sum()} positive, "
+          f"{(nz.g < 0).sum()} negative); the other {len(per_loc) - len(nz)} contribute exactly 0. "
+          f"The top 3 give {100 * top3 / total:.0f}% of the summed gain ({top3:.0f} of {total:.0f}). "
+          "At this sample size the G_sem CI mostly describes these few locations.", "",
+          "| loc | country | G_sem(10), mean over starts × seeds | views(10) → views+clues(10) | clues within 10 hops of any start |",
+          "|---|---|---|---|---|"]
+    for loc, r in nz.iterrows():
+        keys = sorted({f"{c.kind}:{c.value}" for (s, l, k), v in seed0.items() if l == loc
+                       for n, h in v["hops"].items() if h <= PRIMARY_D for c in clues[loc].get(n, [])})
+        shown = ", ".join(keys[:6]) + (f", … (+{len(keys) - 6})" if len(keys) > 6 else "")
+        L.append(f"| {loc} | {truth[loc]} | {r.g:+.0f} | {r.views:.0f} → {r.clued:.0f} | {shown} |")
+
+    # (2) eps sweep
+    L += ["", "## 2. Clue strength ε", "",
+          "ε is the likelihood a clue gives to cells outside its countries; 1e-4 is close to a hard country filter.", "",
+          "| clues | ε | G_sem(10) | start8 gain(10) | correcting given A wrong (10) | misleading (10) |",
+          "|---|---|---|---|---|---|"]
+    for name, cl in (("frozen", clues), ("precision oracle", oracle)):
+        for e in EPS_SWEEP:
+            g, g8, rr, mis = _gsem_row(evaluate(vis, cl, truth, _with_eps(p, e)))
+            L.append(f"| {name} | {e:g} | {g} | {g8} | {rr} | {mis} |")
+            print(L[-1], flush=True)
+
+    # (3) settings tied on calibration
+    tc = pd.read_csv(OUT / "tune_calib.csv")
+    keys = list(GRID)
+    top = tc.iloc[0]
+    tied = tc[(tc.g_sem.round(0) == round(top.g_sem)) & np.isclose(tc.misleading, top.misleading)
+              & np.isclose(tc.correcting, top.correcting)]
+    cast = {"gazetteer": bool, "min_script_chars": int}
+    L += ["", "## 3. Settings tied with the frozen one on calibration", "",
+          f"{len(tied)} settings tie on every calibration criterion (G_sem to the point, misleading, correcting); "
+          "the frozen one won by grid order. Each re-scored on eval:", "",
+          "| tau_conf | tau_script | script_margin | eps | gazetteer | min_script_chars | G_sem(10) | start8 gain(10) "
+          "| correcting given A wrong (10) | misleading (10) |", "|---|---|---|---|---|---|---|---|---|---|"]
+    for _, r in tied.iterrows():
+        q = Params(**{k: cast.get(k, float)(r[k]) for k in keys})
+        cl = {l: node_clues(ocr[l][0], q, gaz) for l in locs}
+        g, g8, rr, mis = _gsem_row(evaluate(vis, cl, truth, q))
+        L.append(f"| {q.tau_conf:g} | {q.tau_script:g} | {q.script_margin:g} | {q.eps:g} | {q.gazetteer} "
+                 f"| {q.min_script_chars} | {g} | {g8} | {rr} | {mis} |")
+        print(L[-1], flush=True)
+
+    # (4) composition, from the pre-registered row files
+    world0 = MapillaryWorld(head_seed=0)
+    cell_cc = {k.split("|")[0] for k in world0.cell_keys}
+    L += ["", "## 4. Calibration vs evaluation locations", "",
+          "| split | locations | unsupported-script countries | countries with no geocell | start8 | views(10) | A's start country wrong |",
+          "|---|---|---|---|---|---|---|"]
+    for split in ("calib", "eval"):
+        f = OUT / f"rows_{split}.csv"
+        if not f.exists():
+            continue
+        rows = pd.read_csv(f, dtype={"loc": str})
+        ls = sorted(rows["loc"].unique())
+        cc = Counter(world0.locations[l].country for l in ls)
+        uns = {c: n for c, n in cc.items() if c in UNSUPPORTED_SCRIPT_CC}
+        nocell = {c: n for c, n in cc.items() if c not in cell_cc}
+        r10, r0 = rows[rows.d == PRIMARY_D], rows[rows.d == 0]
+        fmt_cc = lambda d: f"{sum(d.values())} ({', '.join(f'{c} {n}' for c, n in sorted(d.items()))})" if d else "0"
+        L.append(f"| {split} | {len(ls)} | {fmt_cc(uns)} | {fmt_cc(nocell)} | {r10.s_start8.mean():.0f} "
+                 f"| {r10.s_views.mean():.0f} | {100 * r0.a_wrong.mean():.0f}% |")
+    L += ["", "No clue can raise the true country's cells for a location whose country has no geocell; "
+          "the nearest-cell truth still scores, but country-level evidence cannot help there."]
+    dest = EXP / "results_robustness.md"
+    dest.write_text("\n".join(L) + "\n", encoding="utf-8")
+    print("\n".join(L))
+    print("->", dest)
+
+
+def budget_matched(args) -> None:
+    """Exploratory, NOT part of the pre-registered test: clue gain for the actual budget-40 agent.
+
+    Uses the view sequences of the H0a frontier explorer (`frontier_s1_k39`, logged in
+    runs/phase2/baselines/episodes.csv) on the H0b evaluation locations. The agent's belief is its own
+    pooled views (Mapillary alpha, beta); clues are added from (a) text inside the views it actually took
+    (box yaw within half the 90° FOV of a seen heading at that node) or (b) the whole pano of every node it
+    visited (optimistic: text from headings it never looked at). Writes results_budget_matched.md.
+    """
+    from baseline_study import OUT as BASE_OUT, fusion_params
+
+    p = Params(**json.loads((OUT / "params.json").read_text(encoding="utf-8")))
+    alpha, beta = fusion_params("mapillary")
+    world0 = MapillaryWorld(head_seed=0)
+    _, ev = split_locations(world0.loc_ids)
+    locs = [l for l in ev if (OCR / f"{l}.jsonl").exists()]
+    if args.n_eval:
+        locs = locs[: args.n_eval]
+    eps = pd.read_csv(BASE_OUT / "episodes.csv", dtype={"loc": str, "views": str})
+    eps = eps[(eps.policy == "frontier_s1_k39") & eps["loc"].isin(locs) & eps.head_seed.isin(args.seeds)]
+    if eps.views.isna().any() or eps.empty:
+        sys.exit("frontier_s1_k39 view sequences missing; re-run baseline_study.py with --policies frontier_s1_k39 --merge")
+    gaz = load_gazetteer()
+    # per node: [(yaw, clues)] for each box with an accepted read
+    boxes = {}
+    for l in locs:
+        nodes, _ = load_ocr(l)
+        boxes[l] = {nid: [(b["yaw"], extract_clues(t, gaz if p.gazetteer else None, p.min_script_chars))
+                          for b in bl if (t := accepted_text(b, p))] for nid, bl in nodes.items()}
+    truth_cc = {l: world0.locations[l].country for l in locs}
+    rows, mism = [], 0.0
+    for seed in sorted(eps.head_seed.unique()):
+        world = MapillaryWorld(head_seed=int(seed))
+        cell_country, countries = cell_country_index(world.cell_keys)
+        for r in eps[eps.head_seed == seed].itertuples(index=False):
+            L = world.locations[r.loc]
+            vids = list(dict.fromkeys(r.views.split(";")))  # each view counts once, as in BeliefGuessProvider
+            seen = [parse_view(v) for v in vids]
+            start = seen[0][0]
+            t = L.graph.nodes[start]
+            S = geoguessr_score(haversine_km(t.lat, t.lon, world.cells[:, 0], world.cells[:, 1]))
+            lps = [world.view_logp(v) for v in vids]
+            logits = alpha / len(lps) ** beta * np.sum(lps, axis=0)
+            heads = {}
+            for n, h in seen:
+                heads.setdefault(n, set()).add(h)
+            in_view, whole = {}, {}
+            for n, hs in heads.items():
+                for yaw, cl in boxes[r.loc].get(n, []):
+                    for c in cl:
+                        whole[c.key] = c
+                        if any(abs((yaw - h + 180.0) % 360.0 - 180.0) <= 45.0 for h in hs):
+                            in_view[c.key] = c
+            s_agent = float(S[np.argmax(logits)])
+            mism = max(mism, abs(s_agent - r.score))
+            row = {"seed": int(seed), "loc": r.loc, "start": r.start, "s_agent": s_agent}
+            for name, cl in (("view", in_view), ("pano", whole)):
+                ll = clue_loglik(cl.values(), cell_country, countries, p.eps).astype(np.float32)
+                tc = truth_cc[r.loc]
+                row |= {f"s_{name}": float(S[np.argmax(logits + ll)]), f"any_{name}": bool(cl),
+                        f"correct_{name}": any(tc in c.countries for c in cl.values()),
+                        f"misleading_{name}": any(tc not in c.countries for c in cl.values())}
+            rows.append(row)
+    df = pd.DataFrame(rows)
+    print(f"recomputed agent score vs logged episode score: max |Δ| = {mism:.4f}", flush=True)
+    df.to_csv(OUT / "rows_budget_matched.csv", index=False)
+    reach = pd.read_csv(OUT / "rows_eval.csv", dtype={"loc": str})
+    reach = reach[(reach.d == PRIMARY_D) & reach["loc"].isin(locs)]
+    L = ["# H0b: clue gain for the budget-40 frontier agent (eval split, exploratory)", "",
+         "Not part of the pre-registered test (added after the external review, `docs/Phase2_critique.md` point 3). "
+         f"{df['loc'].nunique()} evaluation locations × {df.start.nunique()} starts × {df.seed.nunique()} head seeds; the "
+         "agent is the H0a frontier explorer (`frontier_s1_k39`: one heading per node, 39 steps, ~38 nodes). Its belief "
+         "is its own pooled views; clues use the frozen H0b parameters. The pre-registered G_sem(10) is the same "
+         "quantity on top of the 10-hop reach-ball ceiling.", "",
+         "| Agent | Visual score | + clues | Clue gain | Any clue | Clue naming the true country | Misleading clue |",
+         "|---|---|---|---|---|---|---|"]
+    for name, lab in (("view", "Frontier agent, text inside the views it took"),
+                      ("pano", "Frontier agent, whole pano at every visited node (optimistic)")):
+        g = df.assign(g=df[f"s_{name}"] - df.s_agent)
+        L.append(f"| {lab} | {df.s_agent.mean():.0f} | {df[f's_{name}'].mean():.0f} | {fmt(ci(g, 'g'))} | "
+                 f"{pct(ci(df, f'any_{name}'))} | {pct(ci(df, f'correct_{name}'))} | {pct(ci(df, f'misleading_{name}'))} |")
+    rg = reach.assign(g=reach.s_views_clues - reach.s_views, any=reach.n_clues > 0)
+    L.append(f"| Reach-ball ceiling, d = 10 (pre-registered G_sem) | {reach.s_views.mean():.0f} | {reach.s_views_clues.mean():.0f} "
+             f"| {fmt(ci(rg, 'g'))} | {pct(ci(rg, 'any'))} | {pct(ci(rg, 'any_correct'))} | {pct(ci(rg, 'misleading'))} |")
+    per = df.assign(g=df.s_view - df.s_agent).groupby("loc").g.mean()
+    nz = per[per.abs() > 1e-6].sort_values(ascending=False)
+    L += ["", f"Text inside the views taken: {len(nz)} of {len(per)} locations have a non-zero gain "
+          f"({(nz > 0).sum()} positive, {(nz < 0).sum()} negative)"
+          + (f"; largest: {', '.join(f'{l} {truth_cc[l]} {v:+.0f}' for l, v in nz.head(3).items())}." if len(nz) else "."),
+          f"Recomputed visual score matches the logged H0a episodes up to max |Δ| = {mism:.1f} points: the env "
+          "scores with WGS-84 geodesics, this script with haversine distances (< 0.5% apart)."]
+    dest = EXP / "results_budget_matched.md"
+    dest.write_text("\n".join(L) + "\n", encoding="utf-8")
+    print("\n".join(L))
+    print("->", dest)
+
+
+def parse_view(vid: str) -> tuple[str, float]:
+    from georl.envs.pano_render import parse_view_id
+
+    node, heading, _ = parse_view_id(vid)
+    return node, float(heading)
+
+
 def audit(args) -> None:
     """Contact sheets of the crops behind accepted clues, for eyeballing OCR precision."""
     from PIL import Image, ImageDraw
@@ -458,6 +677,10 @@ def main() -> None:
     g.add_argument("--eval", action="store_true", help="report the frozen Params on the evaluation split")
     g.add_argument("--audit", choices=["calib", "eval"], help="write contact sheets of clue crops")
     g.add_argument("--diagnostic", action="store_true", help="exploratory: OCR-precision variants on the eval split")
+    g.add_argument("--budget-matched", action="store_true",
+                   help="exploratory: clue gain along the H0a frontier agent's actual views (eval split)")
+    g.add_argument("--diag-robustness", action="store_true",
+                   help="exploratory: concentration, eps sweep, tied settings, split composition (eval split)")
     ap.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
     ap.add_argument("--starts", type=int, default=5)
     ap.add_argument("--n-calib", type=int, default=None)
@@ -469,6 +692,10 @@ def main() -> None:
         tune(args)
     elif args.diagnostic:
         diagnostic(args)
+    elif args.diag_robustness:
+        robustness(args)
+    elif args.budget_matched:
+        budget_matched(args)
     elif args.audit:
         audit(args)
     else:

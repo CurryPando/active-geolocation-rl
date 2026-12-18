@@ -22,6 +22,10 @@ study). Everything is reported on the evaluation half, per head seed:
 The true cell is the cell centre nearest the start node (Mapillary has no admin
 regions, and the Phase 1 admin assignment then picks cells up to 4,000 km away).
 
+Post hoc (after the Phase 2 review, docs/Phase2_critique.md point 4): 95% cluster-bootstrap
+CIs over locations for the key rules (episodes averaged over head seeds), and a sensitivity
+re-fit that drops episodes whose nearest cell lies in another country than the location's.
+
 Writes runs/phase2/fusion_fit.json (used by baseline_study.py) and
 experiments/H2_fusion/results_mapillary.md.
 """
@@ -39,7 +43,8 @@ sys.path.insert(0, str(ROOT / "scripts" / "phase2"))
 import numpy as np  # noqa: E402
 
 from georl.decoders import cell_score_matrix  # noqa: E402
-from georl.envs.mapillary_env import MapillaryWorld, make_e2  # noqa: E402
+from georl.envs.mapillary_env import MapillaryWorld, location_centroid, make_e2  # noqa: E402
+from georl.eval.metrics import cluster_bootstrap_ci  # noqa: E402
 from georl.geo import haversine_km  # noqa: E402
 from georl.perception.calibration import ece, golden_min, log_softmax  # noqa: E402
 from georl.perception.multiview import pooled_log_probs  # noqa: E402
@@ -50,16 +55,20 @@ OUT = ROOT / "runs" / "phase2" / "fusion_fit.json"
 REPORT = ROOT / "experiments" / "H2_fusion" / "results_mapillary.md"
 BETA_GRID = np.round(np.arange(0, 1.0001, 0.1), 2)
 PHASE1 = {"H2 sublinear 0.75 (same-seq calib)": (0.45, 0.75), "H2 best (same-seq calib)": (0.591, 0.95)}
+CI_RULES = ("joint best β", "H2 sublinear 0.75 (same-seq calib)")  # adopted fit vs Phase 1 stopping values
+TS = {"look": [0, 3, 7], "walk": [0, 7, 15, 23]}  # reported prefix lengths (0-based); walk end set from --walk-len
+N_BOOT = 2000
+HAND_MARKER = "<!-- hand-written below: kept by fit_fusion.py across re-runs -->"
 
 
 class Sequences:
-    """(E, T, C) float32 per-view log-probs + true cell index + truth lat/lon + location."""
+    """(E, T, C) float32 per-view log-probs + true cell index + truth lat/lon + location + start index."""
 
-    def __init__(self, v, y, truth, loc):
-        self.v, self.y, self.truth, self.loc = v, y, truth, loc
+    def __init__(self, v, y, truth, loc, start):
+        self.v, self.y, self.truth, self.loc, self.start = v, y, truth, loc, start
 
     def subset(self, m):
-        return Sequences(self.v[m], self.y[m], self.truth[m], self.loc[m])
+        return Sequences(self.v[m], self.y[m], self.truth[m], self.loc[m], self.start[m])
 
     def fused(self, alpha, beta, chunk=64):
         for s in range(0, len(self.v), chunk):
@@ -75,8 +84,8 @@ class Sequences:
 
 def build(world, starts, kind, T):
     env = make_e2(world, 60)
-    vs, ys, tr, locs = [], [], [], []
-    for loc, node, heading in starts:
+    vs, ys, tr, locs, ks = [], [], [], [], []
+    for loc, k, node, heading in starts:
         obs = env.reset_to(loc, start_node=node, heading_deg=heading)
         seq, seen = [], set()
 
@@ -106,7 +115,9 @@ def build(world, starts, kind, T):
         tr.append((t.lat, t.lon))
         ys.append(int(np.argmin(haversine_km(t.lat, t.lon, world.cells[:, 0], world.cells[:, 1]))))
         locs.append(loc)
-    return Sequences(log_softmax(np.stack(vs).astype(np.float32)), np.array(ys), np.array(tr), np.array(locs))
+        ks.append(k)
+    return Sequences(log_softmax(np.stack(vs).astype(np.float32)), np.array(ys), np.array(tr), np.array(locs),
+                     np.array(ks))
 
 
 def _rot():
@@ -144,7 +155,9 @@ def evaluate(s: Sequences, alpha, beta, S_true):
         pred[st : st + n] = np.einsum("ntc,ntc->nt", p.astype(np.float32), SCORE[g])
     return {"nll": nll.mean(0), "ece": np.array([ece(conf[:, t], corr[:, t]) for t in range(T)]),
             "gap": conf.mean(0) - corr.mean(0), "pred": pred.mean(0), "real": real.mean(0),
-            "score_ece": np.array([_score_ece(pred[:, t], real[:, t]) for t in range(T)])}
+            "score_ece": np.array([_score_ece(pred[:, t], real[:, t]) for t in range(T)]),
+            # per-episode arrays for the CIs (not written to JSON)
+            "ep": {"nll": nll, "gap": conf - corr, "pred": pred, "real": real}}
 
 
 def _score_ece(pred, real, n_bins=10):
@@ -169,6 +182,7 @@ def main() -> None:
     args = ap.parse_args()
 
     results = {"seeds": {}, "walk_len": args.walk_len}
+    eps_store, sens = {}, {}
     for seed in args.seeds:
         world = MapillaryWorld(head_seed=seed)
         CELLS = world.cells
@@ -182,7 +196,7 @@ def main() -> None:
         for loc in locs:  # identical starts to baseline_study.py
             for k in range(args.starts):
                 o = probe.reset_to(loc, seed=int(loc) * 1000 + k)
-                starts.append((loc, o.node_id, o.heading_deg))
+                starts.append((loc, k, o.node_id, o.heading_deg))
         sets = {"look": build(world, starts, "look", 8), "walk": build(world, starts, "walk", args.walk_len)}
         cal = {k: s.subset(np.isin(s.loc, list(calib))) for k, s in sets.items()}
         ev = {k: s.subset(~np.isin(s.loc, list(calib))) for k, s in sets.items()}
@@ -199,17 +213,86 @@ def main() -> None:
         for k, v in PHASE1.items():
             fits[k] = v
 
+        # sensitivity: drop episodes whose nearest cell (the proxy truth) is in another country
+        cc = np.array([key.split("|")[0] for key in world.cell_keys])
+        same = {k: cc[s.y] == np.array([world.locations[l].country for l in s.loc]) for k, s in cal.items()}
+        grid = {b: fit([cal[w].subset(same[w]) for w in ("look", "walk")], b) for b in BETA_GRID}
+        b_best = min(grid, key=lambda b: grid[b][1])
+        sens[seed] = {"alpha": grid[b_best][0], "beta": float(b_best),
+                      "dropped_calib_episodes": {k: int((~m).sum()) for k, m in same.items()},
+                      "calib_episodes": {k: int(len(m)) for k, m in same.items()}}
+        print(f"  joint, same-country truth cells only: best β={b_best} α={grid[b_best][0]:.3f}", flush=True)
+
         out = {}
         for name, (a, b) in fits.items():
             out[name] = {"alpha": a, "beta": b}
             for kind, s in ev.items():
                 S_true = geoguessr_score(haversine_km(s.truth[:, None, 0], s.truth[:, None, 1],
                                                       CELLS[None, :, 0], CELLS[None, :, 1]))
-                out[name][kind] = {k: v.tolist() for k, v in evaluate(s, a, b, S_true).items()}
+                r = evaluate(s, a, b, S_true)
+                if name in CI_RULES:
+                    eps_store.setdefault((name, kind), []).append((s.loc, s.start, r["ep"]))
+                out[name][kind] = {k: v.tolist() for k, v in r.items() if k != "ep"}
         results["seeds"][seed] = out
+    results["ci"] = confidence_intervals(eps_store, args.walk_len)
+    results["nearest_cell"] = {"refit_same_country": sens, **proxy_stats(world)}
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(results, indent=1), encoding="utf-8")
     report(results)
+
+
+def _ts(kind, walk_len):
+    return TS["look"] if kind == "look" else [0, 7, 15, walk_len - 1]
+
+
+def confidence_intervals(store, walk_len):
+    """Per (rule, kind, metric, t): mean and 95% cluster-bootstrap CI over locations.
+
+    Episodes are matched across head seeds by (location, start) and averaged over seeds first (as in H0a).
+    score-ECE is not an episode mean: it is recomputed on each location resample, over all seeds' episodes pooled.
+    """
+    out = {}
+    for (name, kind), runs in store.items():
+        keys = [set(zip(l, k)) for l, k, _ in runs]
+        common = sorted(set.intersection(*keys))
+        idx = [{key: i for i, key in enumerate(zip(l, k))} for l, k, _ in runs]
+        locs = np.array([c[0] for c in common])
+        res = {}
+        for t in _ts(kind, walk_len):
+            def avg(metric, t=t):
+                return np.mean([ep[metric][[ix[c] for c in common], t] for (_, _, ep), ix in zip(runs, idx)], axis=0)
+
+            nll, gap, pred, real = avg("nll"), avg("gap"), avg("pred"), avg("real")
+            # score-ECE: pool every seed's episodes, resample locations
+            P = np.concatenate([ep["pred"][[ix[c] for c in common], t] for (_, _, ep), ix in zip(runs, idx)])
+            R = np.concatenate([ep["real"][[ix[c] for c in common], t] for (_, _, ep), ix in zip(runs, idx)])
+            L_all = np.tile(locs, len(runs))
+            uniq = np.unique(locs)
+            rows_of = {u: np.flatnonzero(L_all == u) for u in uniq}
+            rng = np.random.default_rng(0)
+            boots = [_score_ece(P[ix], R[ix]) for ix in
+                     (np.concatenate([rows_of[u] for u in rng.choice(uniq, len(uniq))]) for _ in range(N_BOOT))]
+            res[t + 1] = {"nll": cluster_bootstrap_ci(nll, locs, N_BOOT), "gap": cluster_bootstrap_ci(gap, locs, N_BOOT),
+                          "pred_minus_real": cluster_bootstrap_ci(pred - real, locs, N_BOOT),
+                          "score_ece": (_score_ece(P, R), *np.quantile(boots, [0.025, 0.975]).tolist())}
+        out.setdefault(name, {})[kind] = {"n_locations": int(len(np.unique(locs))), "n_episodes": len(common), "t": res}
+    return out
+
+
+def proxy_stats(world):
+    """How far the nearest-cell proxy truth is from the location, and how often it is in another country."""
+    cc = np.array([key.split("|")[0] for key in world.cell_keys])
+    km, other = [], []
+    for loc_id in world.loc_ids:
+        lat, lon = location_centroid(world.locations[loc_id])
+        d = haversine_km(lat, lon, world.cells[:, 0], world.cells[:, 1])
+        i = int(np.argmin(d))
+        km.append(float(d[i]))
+        other.append(cc[i] != world.locations[loc_id].country)
+    km = np.array(km)
+    return {"centroid_to_nearest_cell_km": {"median": float(np.median(km)), "p90": float(np.quantile(km, 0.9)),
+                                            "max": float(km.max())},
+            "locations_nearest_cell_other_country": int(np.sum(other)), "locations": len(km)}
 
 
 def report(results):
@@ -241,9 +324,51 @@ def report(results):
                      + " | ".join(f"{m(n, kind, 'pred', t):.0f}/{m(n, kind, 'real', t):.0f}" for t in ts) + " | "
                      + " | ".join(f"{m(n, kind, 'score_ece', t):.0f}" for t in ts) + " |")
         L.append("")
-    REPORT.write_text("\n".join(L), encoding="utf-8")
+    L += _report_post_hoc(results)
+    # keep the hand-written interpretation below the marker across re-runs
+    if REPORT.exists() and HAND_MARKER in (old := REPORT.read_text(encoding="utf-8")):
+        L += ["", HAND_MARKER + old.split(HAND_MARKER, 1)[1].rstrip("\n")]
+    REPORT.write_text("\n".join(L) + "\n", encoding="utf-8")
     sys.stdout.reconfigure(encoding="utf-8")
     print("\n".join(L))
+
+
+def _report_post_hoc(results) -> list[str]:
+    L = []
+    if "ci" in results:
+        L += ["## 95% CIs for the adopted fit and the Phase 1 values (post hoc)", "",
+              "Cluster bootstrap over evaluation locations (2000 resamples). NLL, signed top-1 gap and pred − real are "
+              "per-episode values averaged over head seeds. score-ECE pools every seed's episodes and is recomputed on "
+              "each location resample, so its point value differs slightly from the seed-mean tables above.", ""]
+        for kind in ("look", "walk"):
+            for name, by_kind in results["ci"].items():
+                c = by_kind[kind]
+                ts = list(c["t"])
+                L += [f"**{kind}, {name}** ({c['n_locations']} locations, {c['n_episodes']} episodes)", "",
+                      "| Metric | " + " | ".join(f"t={t}" for t in ts) + " |", "|---|" + "---|" * len(ts)]
+                for key, lab, f in (("nll", "NLL", "{:.2f} [{:.2f}, {:.2f}]"), ("gap", "Signed top-1 gap", "{:+.3f} [{:+.3f}, {:+.3f}]"),
+                                    ("pred_minus_real", "Self-assessed − realised score", "{:+.0f} [{:+.0f}, {:+.0f}]"),
+                                    ("score_ece", "score-ECE", "{:.0f} [{:.0f}, {:.0f}]")):
+                    L.append(f"| {lab} | " + " | ".join(f.format(*c["t"][t][key]) for t in ts) + " |")
+                L.append("")
+    if "nearest_cell" in results:
+        n = results["nearest_cell"]
+        d = n["centroid_to_nearest_cell_km"]
+        L += ["## Caveat: the true cell is a proxy (post hoc)", "",
+              f"The true cell is the cell centre nearest the start node. From a location's centroid, the nearest centre is a "
+              f"median {d['median']:.1f} km away (p90 {d['p90']:.0f} km, max {d['max']:.0f} km), and for "
+              f"{n['locations_nearest_cell_other_country']} of {n['locations']} locations it lies in another country "
+              "(small countries, borders, and the 4 countries with no cell). Sensitivity re-fit (joint, calibration "
+              "half) without the episodes whose nearest cell is in another country:", "",
+              "| Head seed | α | β | Calibration episodes dropped (look / walk) |", "|---|---|---|---|"]
+        for seed, r in n["refit_same_country"].items():
+            dr, tot = r["dropped_calib_episodes"], r["calib_episodes"]
+            L.append(f"| {seed} | {r['alpha']:.3f} | {r['beta']:.2f} | {dr['look']}/{tot['look']} / {dr['walk']}/{tot['walk']} |")
+        full = [results["seeds"][s]["joint best β"] for s in results["seeds"]]
+        betas = ", ".join(sorted({"%.2f" % f["beta"] for f in full}))
+        alphas = [f["alpha"] for f in full]
+        L += ["", f"Full joint fit, same seeds: α {min(alphas):.3f}–{max(alphas):.3f}, β {betas}.", ""]
+    return L
 
 
 if __name__ == "__main__":

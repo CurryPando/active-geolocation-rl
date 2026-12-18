@@ -49,6 +49,15 @@ def initial_bearing_deg(a: tuple[float, float], b: tuple[float, float]) -> float
     return float(np.degrees(np.arctan2(x, y)) % 360.0)
 
 
+def destination(origin: tuple[float, float], bearing_deg: float, distance_km: float) -> LatLon:
+    """Point reached from origin along the great circle with initial `bearing_deg`, after `distance_km` (sphere)."""
+    lat1, lon1, brg = np.radians(origin[0]), np.radians(origin[1]), np.radians(bearing_deg)
+    d = distance_km / EARTH_RADIUS_KM
+    lat2 = np.arcsin(np.sin(lat1) * np.cos(d) + np.cos(lat1) * np.sin(d) * np.cos(brg))
+    lon2 = lon1 + np.arctan2(np.sin(brg) * np.sin(d) * np.cos(lat1), np.cos(d) - np.sin(lat1) * np.sin(lat2))
+    return LatLon(float(np.degrees(lat2)), float((np.degrees(lon2) + 180.0) % 360.0 - 180.0))
+
+
 def offset_m(origin: tuple[float, float], north_m: float, east_m: float) -> LatLon:
     """Point displaced from origin by small north/east offsets in metres (local flat-Earth approx)."""
     dlat = np.degrees(north_m / (EARTH_RADIUS_KM * 1000.0))
