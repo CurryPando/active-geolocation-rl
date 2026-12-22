@@ -26,6 +26,7 @@ src/georl/
                      embed.py: zip-shard → CLIP embedding cache (inlined into the Kaggle notebook)
   decoders/          argmax and expected-score decoders (D)
   policies/          baselines (NeverMove, RandomWalk)
+  tier_s/            Phase 3: batched GPU simulator, small actor-critic, PPO
   eval/              episode harness, metrics, bootstrap CIs
 scripts/             CLI entry points (build_mapillary_graph.py, build_kaggle_notebook.py)
 notebooks/kaggle/    generated Kaggle notebooks (don't edit by hand; re-run the builder)
@@ -63,6 +64,22 @@ uv run python scripts/phase1/train_cell_head.py   # geocells + 3 head seeds, ~4 
 uv run python scripts/phase1/eval_static.py       # B1 vs B0, H1 decoder
 uv run python scripts/phase1/eval_fusion.py       # H2 beta sweep + calibration_vs_views.png
 ```
+
+## Phase 3: Tier-S RL (laptop GPU)
+
+Needs the Phase 2 caches (`data/mapillary/`) and baseline CSV (`runs/phase2/`). Uses about 1 GB of VRAM.
+
+```
+uv run python scripts/phase3/check_sim.py               # gate: simulator = logged baselines
+uv run python scripts/phase3/run_suite.py --smoke       # whole pipeline in about a minute, val only
+uv run python scripts/phase3/run_suite.py               # H4, H5, H7: 45 runs, about 1 hour; resumes if interrupted
+uv run python scripts/phase3/evaluate.py --split eval   # evaluation half, ONCE
+uv run python scripts/phase3/analyse.py --split eval    # results.md + pareto.png in experiments/
+```
+
+`train.py` trains a single policy, for tuning on val. Outputs go to `runs/phase3/`.
+
+Location splits are frozen in `experiments/splits.json`; every script reads them from there. The H5 follow-up on 459 new locations is `scripts/phase3/h5_followup.py {plan,train,test,report}` (see `experiments/H5_followup/README.md`). Its `test` split is already used.
 
 ## Building a Mapillary graph (prototype)
 

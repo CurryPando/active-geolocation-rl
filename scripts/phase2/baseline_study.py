@@ -45,6 +45,7 @@ from georl.perception.provider import BeliefGuessProvider  # noqa: E402
 from georl.policies.baselines import LookAround, NeverMove, RandomWalk  # noqa: E402
 from georl.policies.explorers import ConfidenceStop, FrontierExplorer, OracleExplorer  # noqa: E402
 from georl.rewards.score import geoguessr_score  # noqa: E402
+from georl.splits import calib_eval, original_locations  # noqa: E402
 
 OUT = ROOT / "runs" / "phase2" / "baselines"
 EXP = ROOT / "experiments" / "H0a_headroom"
@@ -52,6 +53,8 @@ RESULTS = EXP / "results.md"
 KS = (8, 16, 24, 32, 39)
 SCANS = (1, 3, 8)
 TAUS = (1500, 2000, 2500, 3000, 3250, 3500, 3750, 4000, 4250, 4500)
+SHORT_KS = (2, 3, 4, 5, 6)  # H5 follow-up: budgets the original grid left out
+MIN_STEPS = (2, 3, 4)  # H5 follow-up: confidence stop that first walks this many steps
 FUSION_FIT = ROOT / "runs" / "phase2" / "fusion_fit.json"
 FIT_RULE = "joint best β"
 PHASE1_ALPHA_BETA = (0.45, 0.75)  # H2 sublinear 0.75, same-sequence calibration (OSV-5M)
@@ -119,6 +122,14 @@ def policies(world, budget, radii_km=None):
             out[f"confstop_s{s}_t{tau}"] = (
                 e2, lambda e, s=s, tau=tau: ConfidenceStop(FrontierExplorer(budget - 1, scan=s), tau, world.cells, ALPHA, BETA),
                 "confstop")
+    # H5 follow-up baselines: not part of the Phase 2 tuning families (run them with --short)
+    for k in SHORT_KS:
+        out[f"frontier_s1_k{k}"] = (e2, lambda e, k=k: FrontierExplorer(k, scan=1), "short")
+    for m in MIN_STEPS:
+        for tau in TAUS:
+            out[f"confstop_s1_m{m}_t{tau}"] = (
+                e2, lambda e, m=m, tau=tau: ConfidenceStop(FrontierExplorer(budget - 1, scan=1), tau, world.cells, ALPHA, BETA,
+                                                           min_steps=m), "short")
     return out
 
 
@@ -176,10 +187,9 @@ def run(args) -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     rows, ceil_rows = [], []
     for seed in args.seeds:
-        world = MapillaryWorld(head_seed=seed)
+        world = MapillaryWorld(head_seed=seed, locations=original_locations())
         locs = world.loc_ids
-        perm = np.random.default_rng(args.split_seed).permutation(len(locs))
-        calib = {locs[i] for i in perm[: len(locs) // 2]}
+        calib = set(calib_eval()[0])
         probe = make_e2(world, args.budget)
         starts = []
         for loc in locs:
@@ -191,6 +201,7 @@ def run(args) -> None:
         radii = [run_one(e1, LookAround(8), loc, node, heading)["distance_km"]
                  for loc, k, node, heading in starts if loc in calib]
         pols = policies(world, args.budget, radii_km=radii)
+        pols = {n: v for n, v in pols.items() if (v[2] == "short") == args.short}
         if args.policies:
             pols = {n: v for n, v in pols.items() if any(fnmatch.fnmatch(n, pat) for pat in args.policies)}
             if not pols:
@@ -202,7 +213,8 @@ def run(args) -> None:
             sc = geoguessr_score(haversine_km(truth.lat, truth.lon, world.cells[:, 0], world.cells[:, 1]))
             base = {"head_seed": seed, "loc": loc, "start": k, "split": "calib" if loc in calib else "eval",
                     "junction": world.locations[loc].has_junction, "country": world.locations[loc].country}
-            ceil_rows.append({**base, **ceilings(world, loc, node, sc)})
+            if not args.short:
+                ceil_rows.append({**base, **ceilings(world, loc, node, sc)})
             for name, (env, make, fam) in pols.items():
                 if hasattr(env, "covers") and not env.covers(loc):
                     continue  # band-donor null: no donor in the band for this location
@@ -210,6 +222,10 @@ def run(args) -> None:
                              **run_one(env, make(env), loc, node, heading, log_views=name in LOG_VIEWS)})
         print(f"head seed {seed}: {len(starts)} starts x {len(pols)} policies in {time.time() - t0:.0f}s", flush=True)
     new, ceil_new = pd.DataFrame(rows), pd.DataFrame(ceil_rows)
+    if args.short:  # separate files, one per head seed, so the seeds can run in parallel
+        for seed, d in new.groupby("head_seed"):
+            d.to_csv(OUT / f"episodes_short_s{seed}.csv", index=False)
+        return
     if args.merge:
         new, ceil_new = _merge(new, ceil_new)
     new.to_csv(OUT / "episodes.csv", index=False)
@@ -520,21 +536,26 @@ def main() -> None:
     ap.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
     ap.add_argument("--starts", type=int, default=5)
     ap.add_argument("--budget", type=int, default=40)
-    ap.add_argument("--split-seed", type=int, default=0)
     ap.add_argument("--analyse-only", action="store_true")
     ap.add_argument("--fusion", choices=("mapillary", "phase1"), default="mapillary",
                     help="(α, β) source for the confidence stop and oracle tie-break")
     ap.add_argument("--tag", default="", help="suffix for the output CSVs and results file")
     ap.add_argument("--policies", nargs="+", default=None, help="fnmatch patterns: run only these policies")
     ap.add_argument("--merge", action="store_true", help="merge the re-run policies into the existing CSVs")
+    ap.add_argument("--short", action="store_true",
+                    help="run only the H5 follow-up baselines (k = 2-6, confidence stop with minimum steps), into "
+                         "episodes_short_s<seed>.csv; use with --fusion phase1")
     args = ap.parse_args()
+    if args.short and args.merge:
+        sys.exit("--short writes its own files; drop --merge")
     ALPHA, BETA = fusion_params(args.fusion)
     OUT = OUT / args.tag if args.tag else OUT
     RESULTS = EXP / (f"results_{args.tag}.md" if args.tag else "results.md")
     print(f"fusion ({args.fusion}): alpha={ALPHA:.3f} beta={BETA:.2f}")
     if not args.analyse_only:
         run(args)
-    analyse(args)
+    if not args.short:
+        analyse(args)
 
 
 if __name__ == "__main__":

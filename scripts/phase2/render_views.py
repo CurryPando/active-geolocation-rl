@@ -179,6 +179,7 @@ def main() -> None:
     ap.add_argument("--keep-pano", action="store_true")
     ap.add_argument("--workers", type=int, default=8, help="parallel pano downloads per location")
     ap.add_argument("--limit", type=int, default=None)
+    ap.add_argument("--shard", default="0/1", help="i/n: render every n-th location, to run n processes at once")
     ap.add_argument("--redo", action="store_true", help="re-render locations that already have a zip")
     ap.add_argument("--contact-sheet", action="store_true", help="also write views/<loc>_sheet.jpg for checking")
     ap.add_argument("--min-nodes", type=int, default=25,
@@ -211,6 +212,8 @@ def main() -> None:
     except RuntimeError as e:
         sys.exit(str(e))
     locs = [l for l in ok_locations() if args.redo or not views_path(l).exists()]
+    i, n = map(int, args.shard.split("/"))
+    locs = [l for l in locs if int(l) % n == i]
     locs = locs[: args.limit] if args.limit else locs
     print(f"{len(locs)} locations to render")
     for k, loc in enumerate(locs, 1):

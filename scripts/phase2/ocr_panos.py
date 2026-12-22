@@ -185,7 +185,7 @@ def main() -> None:
     if args.locs:
         locs = list(args.locs)
     else:
-        calib, ev = split_locations(MapillaryWorld(head_seed=0).loc_ids)
+        calib, ev = split_locations()
         locs = {"calib": calib, "eval": ev, "all": calib + ev}[args.split]
         locs = locs[: args.n] if args.n else locs
     todo = [l for l in locs if args.redo or not (OCR / f"{l}.jsonl").exists()]

@@ -39,7 +39,7 @@ def view_table(seeds: list[int], split: str) -> pd.DataFrame:
     rows = []
     for seed in seeds:
         world = MapillaryWorld(head_seed=seed)
-        calib, ev = split_locations(world.loc_ids)
+        calib, ev = split_locations()
         for loc_id in (ev if split == "eval" else calib):
             loc = world.locations[loc_id]
             for nid, node in loc.graph.nodes.items():

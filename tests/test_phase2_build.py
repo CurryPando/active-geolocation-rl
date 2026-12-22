@@ -297,3 +297,27 @@ def test_prune_to_rendered_keeps_largest_connected_rest():
     assert "c" not in kept.edges.get("d", {})
     assert prune_to_rendered(g, ["c"], 4) is None
     assert prune_to_rendered(g, ids, 1) is None
+
+
+def test_sample_seeds_append_continues_ids_and_keeps_its_distance():
+    rng = np.random.default_rng(0)
+    lat, lon = rng.uniform(0, 1, 300), rng.uniform(0, 1, 300)
+    cc, ids = ["A", "B"] * 150, [str(i) for i in range(300)]
+    kw = dict(n=20, per_country=15, min_sep_km=5.0)
+    old = sample_seeds(lat, lon, cc, ids, **kw)
+    new = sample_seeds(lat, lon, cc, ids, **kw, rng_seed=1, existing=np.array([(s.lat, s.lon) for s in old]), first_id=4000)
+    assert [s.loc_id for s in new] == [f"{4000 + i}" for i in range(len(new))] and new
+    for s in new:
+        assert min(haversine_km(s.lat, s.lon, o.lat, o.lon) for o in old) >= 5.0
+
+
+def test_splits_are_frozen_disjoint_and_match_the_original_rule():
+    from georl.splits import calib_eval, load_splits, original_locations
+
+    sp = load_splits()
+    assert [len(sp[k]) for k in ("train", "val", "eval")] == [108, 40, 148]
+    ids = original_locations()
+    perm = np.random.default_rng(0).permutation(len(ids))
+    calib, ev = calib_eval()
+    assert calib + ev == [ids[i] for i in perm]
+    assert not set(sp.get("test", [])) & set(ids)

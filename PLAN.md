@@ -343,6 +343,17 @@ Three environments, kept cleanly separate as the review asked:
 **Phase 3: Tier-S RL: H4, H5, H7** *(laptop)*
 - PPO: terminal-only vs. `Φ_true` shaping vs. branch-compare forks; cost tiers; belief vs. stacked-history memory.
 - Output: a Pareto plot against every wrapped baseline.
+- Scripts written (2026-12-21; `scripts/phase3/`, logic in `georl.tier_s`). A batched GPU simulator reproduces the logged Phase 2 baselines exactly. The full suite is 45 distinct runs of about 70 s. Criteria: `experiments/{H4_shaping,H5_when_to_move,H7_memory}/`.
+- ✅ **Run and evaluated once (2026-12-21).**
+  - **H4 dead:** no arm beats terminal-only on score − cost (Φ expected +28 [−6, +61], branch −27 [−63, +8]).
+  - **H5 passes the registered test but is fragile:** 2990 points in 4.4 steps, +100 [+23, +180] over the reference. A fixed 4–5-step walk, missing from the baseline grid, cuts that to +55 [−11, +121] (post hoc). From about 9 steps up PPO only matches the baselines, and it never beats frontier k = 39.
+  - **H7 dead by criterion, weakly tested:** +69 [−4, +144]; policies stopped long before the longest budgets.
+  - **The evaluation half is now used.** Follow-up claims need new locations, and baselines at k = 2–6.
+- ✅ **H5 follow-up (2026-12-21): H5 is negative.** 459 new locations, scored once, rule fixed first (`experiments/H5_followup/`).
+  - The unchanged H5 policy (3029 points, 4.0 steps) ties the best simple rule at equal steps: +2 [−22, +24]. That rule is a **confidence stop with a minimum of 2 steps**.
+  - It beats short fixed walks (+91 [+55, +128]), so stopping adaptively helps; learning it does not add anything.
+  - Retraining on 256 locations instead of 108 changed nothing (+3 [−23, +29]). The lead on junction graphs is not confirmed (+29 [−10, +70]).
+  - **From here on:** the minimum-step confidence stop is the baseline to beat, also for M2. Splits are frozen in `experiments/splits.json`; the `test` split is used too.
 - **Fixed before any PPO run (2026-12-17, from the Phase 2 review; `docs/Phase2_critique_response.md`):**
   - **What to expect.** Phase 2 shows no headroom above the frontier explorer once the oracle's luck is removed: the luck-corrected oracle E2 − frontier is −48 [−146, +52]. The confidence stop already matches fixed budgets with fewer steps. So H5 may well win on *steps at equal score* rather than on score. A negative score result is plausible and will be reported as such. Paired CIs at matched budgets are about ±40–60 points wide, so smaller effects cannot be resolved with 148 eval locations.
   - **Observation (Tier-S):** the calibrated self-assessed score E[S] (α 0.36, β 0.90) **plus** raw belief diagnostics: views seen, top-1 probability, top-1 − top-2 margin, entropy, and the Phase 1-parameter E[S] (α 0.45, β 0.75), which ranks episodes better for stopping. The β = 0.9 belief alone saturates as a stopping signal (H2 follow-up). `Φ_true` (H4) stays on the calibrated belief.

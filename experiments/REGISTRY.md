@@ -7,10 +7,10 @@
 | H1 | Expected-score decoding beats argmax | M1 | 1 | done 2026-12-03 | **dead**: −39 pts vs argmax (−59 on multimodal), all 3 seeds; also loses in distribution (distance-space miscalibration) | `H1_decoder/` |
 | H2 | A fusion rule stays calibrated as views grow | M1 | 1 | done 2026-12-03, revised after review | **promising (narrow)**: product rule collapses; β≈0.75 passes on every seed with CIs; no NLL-fit α/t^β rule is calibrated at both t=1 and t=8 | `H2_fusion/` (+ `results_mapillary.md`: Mapillary re-fit β = 0.9, α = 0.36, calibrated in score space; Phase 1 values overconfident there; calibrated belief is a worse stopping signal) |
 | H3 | A VLM uses the belief summary | M1 probe | 3b | not started | — | |
-| H4 | Φ_true shaping + per-turn advantages helps | M1 | 3 | not started | — | |
-| H5 | RL with action costs learns *when* to move | M1 / M2 | 3 | not started | — | |
+| H4 | Φ_true shaping + per-turn advantages helps | M1 | 3 | done 2026-12-21 | **dead**: no arm beats terminal-only on score − cost (best: Φ expected +28 [−6, +61]); branch-compare led on val but not on eval (−27 [−63, +8]) | `H4_shaping/` |
+| H5 | RL with action costs learns *when* to move | M1 / M2 | 3 | done 2026-12-21, follow-up on new locations done 2026-12-21 | **negative (M1)**: on 459 new locations the policy ties a confidence stop with a minimum number of steps (+2 [−22, +24] at equal steps). It beats short fixed walks (+91 [+55, +128]) and the original baseline set (+73 [+40, +106]), so the first test (+100 [+23, +180]) replicates but is not specific to learning; no gain over frontier k = 39 | `H5_when_to_move/`, `H5_followup/` |
 | H6 | Hypothesis conditioning improves recovery | M1 probe / M2 | 3b | not started | — | |
-| H7 | Belief memory degrades less with horizon | M1 / M2 | 3 | not started | — | |
+| H7 | Belief memory degrades less with horizon | M1 / M2 | 3 | done 2026-12-21 | **dead** by criterion, weak test: gap growth +69 [−4, +144]; policies rarely used long budgets | `H7_memory/` |
 | H8 | OSM last-mile tool | later | — | not started | — | |
 
 ## Baselines

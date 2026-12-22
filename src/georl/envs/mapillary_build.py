@@ -77,6 +77,8 @@ def sample_seeds(
     min_train_km: float = 0.0,
     rng_seed: int = 0,
     interleave: bool = True,
+    existing: np.ndarray | None = None,
+    first_id: int = 0,
 ) -> list[Seed]:
     """Greedy diverse sample: random order, a per-country cap, a minimum seed separation,
     and (optionally) a minimum distance to any training image.
@@ -87,12 +89,16 @@ def sample_seeds(
     the new order). Only ~10% of seeds have 360 coverage, so the build walks the list
     until enough succeed. Interleaving means every country gets tried early, instead
     of the US (12k of 81k test sequences) dominating the first attempts.
+
+    To add to an earlier draw, pass its (lat, lon) rows as `existing` (new seeds keep `min_sep_km`
+    from them too) and a `first_id` above its ids.
     """
     lat, lon = np.asarray(lat, float), np.asarray(lon, float)
     country = np.asarray(country, dtype=object)
     order = np.random.default_rng(rng_seed).permutation(len(lat))
     picked: list[Seed] = []
-    plat, plon = np.empty(0), np.empty(0)
+    old = np.empty((0, 2)) if existing is None else np.asarray(existing, float).reshape(-1, 2)
+    plat, plon = old[:, 0], old[:, 1]
     counts: dict[str, int] = {}
     probe_km = max(min_train_km * 4, 5.0)
     for i in order:
@@ -106,15 +112,15 @@ def sample_seeds(
         d_train = train_index.min_dist_km(lat[i], lon[i], probe_km) if train_index is not None else float("inf")
         if d_train < min_train_km:
             continue
-        picked.append(Seed(f"{len(picked):04d}", float(lat[i]), float(lon[i]), c, str(source_ids[i]), d_train))
+        picked.append(Seed(f"{first_id + len(picked):04d}", float(lat[i]), float(lon[i]), c, str(source_ids[i]), d_train))
         plat, plon = np.append(plat, lat[i]), np.append(plon, lon[i])
         counts[c] = counts.get(c, 0) + 1
     if interleave:
-        picked = interleave_by_country(picked)
+        picked = interleave_by_country(picked, first_id)
     return picked
 
 
-def interleave_by_country(seeds: Sequence[Seed]) -> list[Seed]:
+def interleave_by_country(seeds: Sequence[Seed], first_id: int = 0) -> list[Seed]:
     """Round-robin across countries (in order of first appearance), keeping each country's order; renumber loc_ids."""
     groups: dict[str, list[Seed]] = {}
     for sd in seeds:
@@ -123,7 +129,7 @@ def interleave_by_country(seeds: Sequence[Seed]) -> list[Seed]:
     queues = list(groups.values())
     for r in range(max((len(q) for q in queues), default=0)):
         out.extend(q[r] for q in queues if r < len(q))
-    return [replace(sd, loc_id=f"{k:04d}") for k, sd in enumerate(out)]
+    return [replace(sd, loc_id=f"{k:04d}") for k, sd in enumerate(out, first_id)]
 
 
 # ---------------------------------------------------------------- graphs ---

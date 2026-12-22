@@ -99,10 +99,12 @@ class FrontierExplorer:
 
 
 class ConfidenceStop:
-    """Commit once E_{g~P}[S(guess, g)] >= tau under a tempered belief P = softmax(α/n^β · Σ views)."""
+    """Commit once E_{g~P}[S(guess, g)] >= tau under a tempered belief P = softmax(α/n^β · Σ views),
+    but not before `min_steps` steps."""
 
-    def __init__(self, inner: FrontierExplorer, tau: float, cells: np.ndarray, alpha: float = 0.45, beta: float = 0.75):
-        self.inner, self.tau = inner, tau
+    def __init__(self, inner: FrontierExplorer, tau: float, cells: np.ndarray, alpha: float = 0.45, beta: float = 0.75,
+                 min_steps: int = 0):
+        self.inner, self.tau, self.min_steps = inner, tau, min_steps
         self.cells = np.asarray(cells, dtype=float)
         self.alpha, self.beta = alpha, beta
 
@@ -120,7 +122,7 @@ class ConfidenceStop:
         return float(p @ geoguessr_score(haversine_km(g[0], g[1], self.cells[:, 0], self.cells[:, 1])))
 
     def act(self, obs: Observation, belief: GuessProvider) -> Action:
-        if self.self_assessed_score(belief) >= self.tau:
+        if obs.step >= self.min_steps and self.self_assessed_score(belief) >= self.tau:
             self.inner._record(obs)
             return Commit(*belief.guess())
         return self.inner.act(obs, belief)

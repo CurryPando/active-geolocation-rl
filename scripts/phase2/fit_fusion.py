@@ -50,6 +50,7 @@ from georl.perception.calibration import ece, golden_min, log_softmax  # noqa: E
 from georl.perception.multiview import pooled_log_probs  # noqa: E402
 from georl.policies.explorers import FrontierExplorer  # noqa: E402
 from georl.rewards.score import geoguessr_score  # noqa: E402
+from georl.splits import calib_eval, original_locations  # noqa: E402
 
 OUT = ROOT / "runs" / "phase2" / "fusion_fit.json"
 REPORT = ROOT / "experiments" / "H2_fusion" / "results_mapillary.md"
@@ -178,19 +179,17 @@ def main() -> None:
     ap.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
     ap.add_argument("--starts", type=int, default=5)
     ap.add_argument("--walk-len", type=int, default=24, help="views per walk sequence")
-    ap.add_argument("--split-seed", type=int, default=0)
     args = ap.parse_args()
 
     results = {"seeds": {}, "walk_len": args.walk_len}
     eps_store, sens = {}, {}
     for seed in args.seeds:
-        world = MapillaryWorld(head_seed=seed)
+        world = MapillaryWorld(head_seed=seed, locations=original_locations())
         CELLS = world.cells
         if SCORE.shape[0] != len(CELLS):
             SCORE = cell_score_matrix(CELLS)
         locs = world.loc_ids
-        perm = np.random.default_rng(args.split_seed).permutation(len(locs))
-        calib = {locs[i] for i in perm[: len(locs) // 2]}
+        calib = set(calib_eval()[0])
         probe = make_e2(world, 40)
         starts = []
         for loc in locs:  # identical starts to baseline_study.py

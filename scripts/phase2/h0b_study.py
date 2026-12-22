@@ -258,7 +258,7 @@ def pct(t) -> str:
 # ------------------------------------------------------------------ driver
 def setup(split: str, n: int | None, seeds, n_starts):
     world0 = MapillaryWorld(head_seed=0)
-    calib, ev = split_locations(world0.loc_ids)
+    calib, ev = split_locations()
     locs = calib if split == "calib" else ev
     locs = [l for l in (locs[:n] if n else locs) if (OCR / f"{l}.jsonl").exists()]
     if not locs:
@@ -533,7 +533,7 @@ def budget_matched(args) -> None:
     p = Params(**json.loads((OUT / "params.json").read_text(encoding="utf-8")))
     alpha, beta = fusion_params("mapillary")
     world0 = MapillaryWorld(head_seed=0)
-    _, ev = split_locations(world0.loc_ids)
+    _, ev = split_locations()
     locs = [l for l in ev if (OCR / f"{l}.jsonl").exists()]
     if args.n_eval:
         locs = locs[: args.n_eval]
@@ -630,7 +630,7 @@ def audit(args) -> None:
     pfile = OUT / "params.json"
     p = Params(**json.loads(pfile.read_text(encoding="utf-8"))) if pfile.exists() else Params()
     world0 = MapillaryWorld(head_seed=0)
-    calib, ev = split_locations(world0.loc_ids)
+    calib, ev = split_locations()
     locs = [l for l in (calib if args.audit == "calib" else ev) if (OCR / f"{l}.jsonl").exists()]
     gaz = load_gazetteer()
     items = []

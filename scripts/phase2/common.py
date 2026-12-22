@@ -12,7 +12,9 @@ Layout under data/mapillary/ (gitignored):
 
 from __future__ import annotations
 
+import contextlib
 import json
+import os
 import shutil
 import time
 from pathlib import Path
@@ -39,9 +41,27 @@ def read_jsonl(path: Path) -> Iterator[dict[str, Any]]:
                 yield json.loads(line)
 
 
+@contextlib.contextmanager
+def file_lock(path: Path, timeout_s: float = 60.0):
+    """Exclusive lock via `<path>.lock`, so build_graphs.py and render_views.py can share the manifest."""
+    lock, t0 = path.with_name(path.name + ".lock"), time.time()
+    while True:
+        try:
+            os.close(os.open(lock, os.O_CREAT | os.O_EXCL))
+            break
+        except (FileExistsError, PermissionError):  # PermissionError: Windows, while the holder deletes it
+            if time.time() - t0 > timeout_s:
+                raise TimeoutError(f"{lock} held for {timeout_s:.0f} s; delete it if no script is running")
+            time.sleep(0.02)
+    try:
+        yield
+    finally:
+        lock.unlink(missing_ok=True)
+
+
 def append_jsonl(path: Path, row: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as f:
+    with file_lock(path), path.open("a", encoding="utf-8") as f:
         f.write(json.dumps(row, default=_jsonable) + "\n")
 
 
@@ -85,12 +105,8 @@ def _jsonable(x: Any) -> Any:
     raise TypeError(f"not JSON serialisable: {type(x)}")
 
 
-def split_locations(loc_ids: list[str], split_seed: int = 0) -> tuple[list[str], list[str]]:
-    """(calibration, evaluation) halves, each in permutation order. Same rule as
-    baseline_study.py: permute MapillaryWorld.loc_ids with `split_seed`, first half = calibration."""
-    import numpy as np
+def split_locations() -> tuple[list[str], list[str]]:
+    """(calibration, evaluation) halves, each in permutation order, from the frozen experiments/splits.json."""
+    from georl.splits import calib_eval
 
-    perm = np.random.default_rng(split_seed).permutation(len(loc_ids))
-    order = [loc_ids[i] for i in perm]
-    half = len(loc_ids) // 2
-    return order[:half], order[half:]
+    return calib_eval()
