@@ -27,6 +27,7 @@ src/georl/
   decoders/          argmax and expected-score decoders (D)
   policies/          baselines (NeverMove, RandomWalk)
   tier_s/            Phase 3: batched GPU simulator, small actor-critic, PPO
+  vlm/               Phase 3b: belief text, prompts, answer parsing, Kaggle VLM runner
   eval/              episode harness, metrics, bootstrap CIs
 scripts/             CLI entry points (build_mapillary_graph.py, build_kaggle_notebook.py)
 notebooks/kaggle/    generated Kaggle notebooks (don't edit by hand; re-run the builder)
@@ -80,6 +81,20 @@ uv run python scripts/phase3/analyse.py --split eval    # results.md + pareto.pn
 `train.py` trains a single policy, for tuning on val. Outputs go to `runs/phase3/`.
 
 Location splits are frozen in `experiments/splits.json`; every script reads them from there. The H5 follow-up on 459 new locations is `scripts/phase3/h5_followup.py {plan,train,test,report}` (see `experiments/H5_followup/README.md`). Its `test` split is already used.
+
+## Phase 3b: frozen VLM probes (Kaggle, 2× T4)
+
+Tests H3 and H6. The prompts are built and scored on the laptop; only the VLM runs on Kaggle.
+
+1. Build the bundle (about 35 s): `uv run python scripts/phase3b/build_bundle.py`.
+2. Upload the two files in `runs/phase3b/bundle/` to Kaggle as a **private** dataset. Keep `runs/phase3b/jobs_meta.csv` here: it holds the true locations.
+3. Import `notebooks/kaggle/vlm_probe.ipynb`, add the dataset as an input, and set Accelerator to GPU T4 x2 and Internet to On.
+4. **Dev run:** leave `STAGE = "dev"` and Run All. It prints the estimated time of the full run.
+5. Download the output with `kaggle kernels output <user>/<slug> -p runs/phase3b/out`, then run `uv run python scripts/phase3b/analyse.py --dev` and read `runs/phase3b/dev.md`. If a prompt changes, repeat from step 1.
+6. **Full run:** set `STAGE = "full"`, then Save Version → Save & Run All. If the time budget runs out, add the previous output as an input and run again; finished answers are skipped.
+7. Download again and run `uv run python scripts/phase3b/analyse.py`.
+
+The notebook is generated from `src/georl/vlm/runner.py`. After changing that file, run `uv run python scripts/build_kaggle_notebook.py`.
 
 ## Building a Mapillary graph (prototype)
 

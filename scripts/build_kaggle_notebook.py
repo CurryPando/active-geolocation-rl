@@ -1,8 +1,11 @@
-"""Generate notebooks/kaggle/embed_osv5m.ipynb from src/georl/perception/embed.py.
+"""Generate the Kaggle notebooks from the repo's modules.
 
-The notebook inlines embed.py verbatim (via %%writefile), so the repo stays the single
-source of truth. Re-run this script after changing embed.py; a test fails if the
-committed notebook is stale.
+    embed_osv5m.ipynb   Phase 1    src/georl/perception/embed.py
+    vlm_probe.ipynb     Phase 3b   src/georl/vlm/runner.py
+
+Each notebook inlines its module verbatim (via %%writefile), so the repo stays the single
+source of truth. Re-run this script after changing a module; a test fails if a committed
+notebook is stale.
 
     uv run python scripts/build_kaggle_notebook.py
 """
@@ -15,6 +18,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 EMBED_SRC = ROOT / "src" / "georl" / "perception" / "embed.py"
 OUT = ROOT / "notebooks" / "kaggle" / "embed_osv5m.ipynb"
+RUNNER_SRC = ROOT / "src" / "georl" / "vlm" / "runner.py"
+VLM_OUT = ROOT / "notebooks" / "kaggle" / "vlm_probe.ipynb"
 
 INTRO = """\
 # Cache StreetCLIP embeddings for OSV-5M
@@ -189,6 +194,138 @@ else:
 """
 
 
+# ------------------------------------------------------------------ vlm_probe.ipynb
+VLM_INTRO = """\
+# Frozen VLM probes: H3 and H6
+
+Phase 3b of PLAN.md. Runs Qwen3.5 on the prompts in the `georl-vlm-probe` bundle and saves its answers. The
+bundle has no true locations; scoring happens on the laptop.
+
+**Before running**
+
+- **Input:** the private dataset with `jobs.jsonl` and `images.zip` (from `runs/phase3b/bundle/`).
+- **Settings:** Accelerator **GPU T4 x2**, Internet **On**.
+- **Optional:** a Kaggle secret `HF_TOKEN`, to avoid anonymous rate limits.
+
+**Two runs**
+
+1. `STAGE = "dev"`: Run All. This answers the validation prompts, checks batching and prints the speed. Download the
+   output and run `scripts/phase3b/analyse.py --dev`. Prompts may still change after this.
+2. `STAGE = "full"`: **Save Version → Save & Run All (Commit)**. Prompts are frozen from here on.
+
+If the time budget runs out, add this notebook's previous output as an input (**Add Input → Notebook Output**)
+and run again. Finished answers are skipped.
+
+**Licenses:** Mapillary images are CC-BY-SA 4.0. Keep the dataset private.
+"""
+
+VLM_CONFIG = """\
+STAGE = "dev"  # "dev" first, then "full"
+MODELS = [  # run in this order; blocks are start indices (experiments/H3_belief_text/README.md)
+    {"name": "Qwen/Qwen3.5-4B", "gpus": 1, "blocks": ["0", "1", "2"]},  # primary: one copy per GPU
+    {"name": "Qwen/Qwen3.5-9B", "gpus": 2, "blocks": ["0"]},            # secondary: one copy across both GPUs
+]
+TIME_BUDGET_H = 11.0  # for all models together (the session cap is about 12 h)
+OUT_DIR = "/kaggle/working/vlm_probe"
+"""
+
+VLM_SETUP = """\
+!nvidia-smi --query-gpu=name,memory.total --format=csv
+!pip install -q "transformers==5.25.1" accelerate
+import json, os, shutil, subprocess, sys, time
+from pathlib import Path
+import vlm_runner as vr
+
+try:
+    from kaggle_secrets import UserSecretsClient
+    os.environ["HF_TOKEN"] = UserSecretsClient().get_secret("HF_TOKEN")
+except Exception:
+    print("No HF_TOKEN secret found; downloading anonymously.")
+"""
+
+VLM_RESUME = """\
+# Find the bundle, and copy answers from previous runs attached as inputs.
+BUNDLE = vr.find_bundle("/kaggle/input")
+OUT = Path(OUT_DIR)
+for prev in sorted(Path("/kaggle/input").rglob("gen_*.jsonl")):
+    dst = OUT / prev.parent.name / f"gen_prev_{prev.stem[4:]}.jsonl"
+    if not dst.exists():
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(prev, dst)
+JOBS = vr.read_jsonl(BUNDLE / "jobs.jsonl")
+print(BUNDLE, "|", len(JOBS), "jobs |", {d.name: len(vr.done_ids(d)) for d in OUT.glob("*")}, "answered already")
+"""
+
+VLM_RUN = """\
+def run_model(m, blocks, hours):
+    out = OUT / m["name"].split("/")[-1]
+    n = max(1, N_GPUS // m["gpus"])
+    procs = []
+    for w in range(n):
+        gpus = range(w * m["gpus"], min((w + 1) * m["gpus"], N_GPUS))
+        cmd = [sys.executable, "vlm_runner.py", "--bundle", str(BUNDLE), "--out", str(out), "--model", m["name"],
+               "--worker", f"{w}/{n}", "--hours", f"{hours:.2f}", "--device-map", "cuda:0" if m["gpus"] == 1 else "auto",
+               "--blocks", *blocks]
+        env = {**os.environ, "CUDA_VISIBLE_DEVICES": ",".join(map(str, gpus)), "TOKENIZERS_PARALLELISM": "false"}
+        procs.append(subprocess.Popen(cmd, env=env))
+    codes = [p.wait() for p in procs]
+    if any(codes):
+        # Not raised: a failed notebook version could lose the answers already written.
+        print(f"!!! {m['name']}: worker exit codes {codes}; see the log above, then rerun to resume")
+    return out
+
+N_GPUS = len(subprocess.check_output(["nvidia-smi", "-L"], text=True).strip().splitlines())
+t0 = time.time()
+from huggingface_hub import snapshot_download
+for m in MODELS:
+    left = TIME_BUDGET_H - (time.time() - t0) / 3600
+    if left < 0.3:
+        print("time budget reached before", m["name"])
+        break
+    snapshot_download(m["name"])  # once, before the workers start
+    run_model(m, ["dev"] if STAGE == "dev" else m["blocks"], left - 0.1)
+print(f"finished after {(time.time() - t0) / 3600:.2f} h")
+"""
+
+VLM_REPORT = """\
+# Coverage, speed and format check. In the dev stage this also estimates the full run.
+for m in MODELS:
+    out = OUT / m["name"].split("/")[-1]
+    rows = {r["id"]: r for p in out.glob("gen_*.jsonl") for r in vr.read_jsonl(p)}
+    if not rows:
+        continue
+    workers = max(1, N_GPUS // m["gpus"])
+    print("\\n" + m["name"], [json.loads(p.read_text())["dtype_used"] for p in out.glob("meta_*.json")])
+    est = 0.0
+    for kind in ("h3", "h6"):
+        got = [r for i, r in rows.items() if i.startswith(kind)]
+        if not got:
+            continue
+        sec = sum(r["sec"] for r in got) / len(got)
+        full = sum(j["kind"] == kind and j["block"] in m["blocks"] for j in JOBS)
+        est += full * sec / workers / 3600
+        print(f"  {kind}: {len(got)} answers, {sec:.2f} s each per worker, "
+              f"{sum('{' in r['text'] for r in got) / len(got):.1%} contain JSON, "
+              f"{sum(r['capped'] for r in got) / len(got):.1%} hit the token limit")
+    print(f"  full run at this speed: {est:.1f} h of session time")
+    first = next(iter(rows.values()))
+    print("  sample:", first["id"], "->", first["text"][:400])
+"""
+
+VLM_BATCH_CHECK = """\
+# Dev only: does batching (left padding) change the answers? Greedy answers should mostly agree with batch size 1.
+if STAGE == "dev":
+    m = MODELS[0]
+    ref = {r["id"]: r["text"] for p in (OUT / m["name"].split("/")[-1]).glob("gen_*.jsonl") for r in vr.read_jsonl(p)}
+    some = [j for j in JOBS if j["block"] == "dev" and j["kind"] == "h3"][:24]
+    vlm, _ = vr.load_vlm(m["name"], "float16", "cuda:0", some[:1], vr.Images(BUNDLE))
+    one = {j["id"]: vlm.generate([j], vr.Images(BUNDLE))[0]["text"] for j in some}
+    last = lambda t: t.strip().splitlines()[-1] if t.strip() else ""
+    same = [last(one[i]) == last(ref.get(i, "")) for i in one]
+    print(f"same final answer with batch size 1: {sum(same)}/{len(same)}")
+"""
+
+
 def _cell(kind: str, source: str, idx: int) -> dict:
     cell = {"cell_type": kind, "id": f"cell-{idx:02d}", "metadata": {}, "source": source.splitlines(keepends=True)}
     if kind == "code":
@@ -211,6 +348,24 @@ def build_notebook() -> dict:
         ("code", LOOP),
         ("code", SANITY),
     ]
+    return _notebook(sources)
+
+
+def build_vlm_notebook() -> dict:
+    return _notebook([
+        ("markdown", VLM_INTRO),
+        ("code", VLM_CONFIG),
+        ("markdown", "Runner, generated verbatim from the repo's `src/georl/vlm/runner.py`.\n"),
+        ("code", "%%writefile vlm_runner.py\n" + RUNNER_SRC.read_text(encoding="utf-8")),
+        ("code", VLM_SETUP),
+        ("code", VLM_RESUME),
+        ("code", VLM_RUN),
+        ("code", VLM_REPORT),
+        ("code", VLM_BATCH_CHECK),
+    ])
+
+
+def _notebook(sources: list[tuple[str, str]]) -> dict:
     return {
         "cells": [_cell(kind, src, i) for i, (kind, src) in enumerate(sources)],
         "metadata": {
@@ -224,8 +379,9 @@ def build_notebook() -> dict:
 
 def main() -> None:
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(json.dumps(build_notebook(), indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    print(f"wrote {OUT.relative_to(ROOT)}")
+    for path, nb in ((OUT, build_notebook()), (VLM_OUT, build_vlm_notebook())):
+        path.write_text(json.dumps(nb, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+        print(f"wrote {path.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":

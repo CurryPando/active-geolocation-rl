@@ -387,7 +387,12 @@ Three environments, kept cleanly separate as the review asked:
 **Phase 3b: Frozen VLM probes: H3, H6** *(Kaggle, about 10–20 GPU-h total)*
 - A Qwen-VL 3B/7B static probe with vs. without the belief summary.
 - A hypothesis-conditioned prompt on the deceptive-start split.
-- **Optional:** a static-image GRPO pilot on a 2–3B model with QLoRA on 2× T4. This only shows the M2 pipeline runs; it is not a result.
+- **Code ready (2026-12-23), Kaggle runs pending.** Rules were fixed before any VLM output was seen: `experiments/H3_belief_text/`, `experiments/H6_hypotheses/`. How to run: `README.md`, "Phase 3b".
+  - **Models:** Qwen3.5-4B (primary; the size M2 starts with, and the model FineEnvs trained), Qwen3.5-9B on a third of the episodes (secondary).
+  - **H3** adds two controls to with / without the belief: another location's belief (does the model read it?) and the no-VLM decoder (does the model add anything?).
+  - **H6** compares the hypothesis prompt with a control that has the same information and token limit, on 1,274 deceptive cases, plus as many confident-right cases to catch harm.
+  - The bundle sent to Kaggle holds no true locations. Prompts may change only on the `dev` block (validation locations).
+- **Optional (not started):** a static-image GRPO pilot on a 2–3B model with QLoRA on 2× T4. This only shows the M2 pipeline runs; it is not a result.
 
 **M1 deliverables:**
 
@@ -499,7 +504,7 @@ Three environments, kept cleanly separate as the review asked:
 - The GeoAgent-EMNLP datasheet's "no training" clause.
 - GeoCLIP license.
 - Whether CC-BY-SA terms reach trained weights.
-- Current Qwen-VL small-model lineup.
+- ~~Current Qwen-VL small-model lineup.~~ Qwen3.5 comes in 0.8B, 2B, 4B and 9B, all with vision, Apache 2.0 (checked 2026-12-23).
 - Kaggle quota details.
 - **Concurrent work:** repeat the search monthly (last: 2026-12-22). Include GitHub and Hugging Face, not only papers.
 

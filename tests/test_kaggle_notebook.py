@@ -15,10 +15,11 @@ def _builder():
     return mod
 
 
-def test_committed_notebook_is_up_to_date():
-    """Fails if embed.py or the builder changed without re-running scripts/build_kaggle_notebook.py."""
-    committed = json.loads((ROOT / "notebooks" / "kaggle" / "embed_osv5m.ipynb").read_text(encoding="utf-8"))
-    assert committed == _builder().build_notebook()
+@pytest.mark.parametrize("name, build", [("embed_osv5m", "build_notebook"), ("vlm_probe", "build_vlm_notebook")])
+def test_committed_notebook_is_up_to_date(name, build):
+    """Fails if an inlined module or the builder changed without re-running scripts/build_kaggle_notebook.py."""
+    committed = json.loads((ROOT / "notebooks" / "kaggle" / f"{name}.ipynb").read_text(encoding="utf-8"))
+    assert committed == getattr(_builder(), build)()
 
 
 @pytest.mark.parametrize("smoke", [True, False])
@@ -63,8 +64,9 @@ def test_sanity_cell_runs_in_smoke_and_full_mode(tmp_path, smoke):
     assert report["n"] > 0 and report["country_acc"] > report["majority_country_acc"]
 
 
-def test_notebook_code_cells_parse():
-    nb = _builder().build_notebook()
+@pytest.mark.parametrize("build", ["build_notebook", "build_vlm_notebook"])
+def test_notebook_code_cells_parse(build):
+    nb = getattr(_builder(), build)()
     for cell in nb["cells"]:
         if cell["cell_type"] != "code":
             continue
