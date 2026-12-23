@@ -20,3 +20,4 @@
 | B0 | StreetCLIP 1-NN retrieval, OSV-5M test (20k queries) vs 1M train | 1 | done 2026-12-03 | 282 km median, 69.1% country, 19.8% @25 km | `B0_knn_streetclip/` |
 | B1 | StreetCLIP geocell head (3,201 semantic cells), argmax, OSV-5M test | 1 | done 2026-12-03 | score 3606 vs B0 3395; 237 km median, 73.0% country, 7.6% @25 km | `B1_cell_head/` |
 | B2 | Mapillary E1/E2 baselines, budget 40, 148 eval locations × 5 starts, 3 head seeds | 2 | done 2026-12-16 | never-move 2436, look-around 2869, frontier 3153, confidence stop 3147 (25 steps), oracle E2 3669 | `H0a_headroom/` |
+| — | Check: B0/B1, H0a and H5 split by seen / unseen photographer | 3 | done 2026-12-22 | no H0a or H5 conclusion changes; on OSV-5M, unseen photographers score lower at matched places (B1 −453 [−693, −182], B0 −558 [−861, −244]) and B1's CI is ±77, not ±16 | `photographer_split/` |

@@ -51,9 +51,18 @@ Strong geolocation work currently falls into groups that don't overlap:
 - Its expected GeoGuessr score is a geometry-aware, ungameable training signal.
 - It gives the agent a compact memory, a value for "commit now" and a principled reason to move or stop.
 
-That is what makes RL for embodied geolocation workable, and in particular teaches the agent *when moving is worth it*.
+Whether this lets RL teach an agent *when moving is worth it* is still open. In M1 it did not: for a small policy, expected-score shaping gave no gain (H4) and learned stopping only tied a simple confidence rule (H5). M2 asks the same question of a VLM agent.
 
-**The gap is confirmed but closing.** As of 2026-12-02, no paper was found that trains a navigating geolocation agent with RL. GeoGuesser Bench (UC Berkeley Sky Lab, Nov 2026) explicitly leaves training to future work. That makes a fast, cheap M1 more valuable than a slow, complete M2.
+**The gap is narrower than first thought** (revised 2026-12-22; `docs/Literature_update_2026-12-22.md`).
+
+- **No published paper found** trains a navigating street-level geolocation agent with RL. GeoGuesser Bench (UC Berkeley Sky Lab, Nov 2026) explicitly leaves training to future work.
+- **One public project has done it:** FineEnvs GeoGuesser (code since Sep 2026, no paper found). It trains a 4B VLM with GRPO on Mapillary panoramas with look, zoom and move. The trained agent collapses from 6.7 turns per episode to 1.1. It is not compared with never-move, a fixed budget or a stopping rule.
+- **So we do not claim to be first to train such an agent.** What we can claim:
+  - a controlled test of *when moving pays*, with forced commit and tuned simple baselines;
+  - the finding that learned stopping ties a two-parameter confidence stop (H5);
+  - a trained geocell belief, fused over movement, as the agent's interface. Beliefs over locations are not new in themselves (GeoBayes, EAGLE).
+
+A fast, cheap M1 is still worth more than a slow, complete M2.
 
 ---
 
@@ -247,7 +256,16 @@ Three environments, kept cleanly separate as the review asked:
 - **Text-available vs. text-free**, from A2.
 - Held-out regions.
 
-**Likely M1 headline:** *"Movement has measurable headroom, mostly semantic. A belief state that fuses visual and symbolic evidence plus an expected-score reward lets even a small policy learn when moving pays. It beats never-move, look-only and fixed-budget baselines at matched steps."*
+**Likely M1 headline** (rewritten 2026-12-22 to match the results): *"Moving helps a street-level geolocation agent, but learning when to stop adds nothing over a simple rule. Walking on beats looking around, and stopping adaptively beats short fixed walks. An RL policy does both, yet on 459 new locations it only ties a confidence stop with two tuned numbers."*
+
+| Clause | Evidence |
+|---|---|
+| Walking on beats looking around | frontier − look around +284 [+191, +380] (H0a), with 39 steps against 7 |
+| Adaptive stopping beats short fixed walks | policy − mix of fixed walks at equal steps +91 [+55, +128] (H5 follow-up) |
+| RL only ties the simple rule | policy − best mix of stopping rules at equal steps +2 [−22, +24] (H5 follow-up) |
+
+- **Dropped from the earlier headline:** "mostly semantic" (H0b: readable text adds only about 20 points), the expected-score reward (H4: no gain) and "learns when moving pays" (H5: a tie).
+- **Scope:** a small policy over a cached belief, Mapillary imagery, argmax commit. It says nothing yet about VLM agents (M2).
 
 ---
 
@@ -354,6 +372,8 @@ Three environments, kept cleanly separate as the review asked:
   - It beats short fixed walks (+91 [+55, +128]), so stopping adaptively helps; learning it does not add anything.
   - Retraining on 256 locations instead of 108 changed nothing (+3 [−23, +29]). The lead on junction graphs is not confirmed (+29 [−10, +70]).
   - **From here on:** the minimum-step confidence stop is the baseline to beat, also for M2. Splits are frozen in `experiments/splits.json`; the `test` split is used too.
+- ✅ **Photographer check (2026-12-22):** OSV-5M shares photographers between train and test (arXiv 2611.38924). H0a and H5 hold for seen and unseen photographers alike (`experiments/photographer_split/`).
+  - B1 scores 453 [182, 693] points lower on unseen photographers at matched places, and is more overconfident there (+6 points matched, +22 raw). Quote OSV-5M levels with that caveat and with photographer-clustered CIs (±77, not ±16).
 - **Fixed before any PPO run (2026-12-17, from the Phase 2 review; `docs/Phase2_critique_response.md`):**
   - **What to expect.** Phase 2 shows no headroom above the frontier explorer once the oracle's luck is removed: the luck-corrected oracle E2 − frontier is −48 [−146, +52]. The confidence stop already matches fixed budgets with fewer steps. So H5 may well win on *steps at equal score* rather than on score. A negative score result is plausible and will be reported as such. Paired CIs at matched budgets are about ±40–60 points wide, so smaller effects cannot be resolved with 148 eval locations.
   - **Observation (Tier-S):** the calibrated self-assessed score E[S] (α 0.36, β 0.90) **plus** raw belief diagnostics: views seen, top-1 probability, top-1 − top-2 margin, entropy, and the Phase 1-parameter E[S] (α 0.45, β 0.75), which ranks episodes better for stopping. The β = 0.9 belief alone saturates as a stopping signal (H2 follow-up). `Φ_true` (H4) stays on the calibrated belief.
@@ -456,12 +476,22 @@ Three environments, kept cleanly separate as the review asked:
 
 | Paper | Why it matters |
 |---|---|
-| **WanderBench / GeoAoT** ([2603.10463](https://arxiv.org/html/2603.10463v1)) | Closest prior work: navigable graphs plus an acting agent, **training-free**; o3 goes from 318.8 to 180.3 km |
+| **WanderBench / GeoAoT** ([2603.10463](https://arxiv.org/html/2603.10463v1)) | Closest prior *paper*: navigable graphs plus an acting agent, **training-free**; o3 goes from 318.8 to 180.3 km |
 | SpotAgent ([2602.09463](https://arxiv.org/html/2602.09463v3)) | GRPO geolocation, single image |
 | Thinking with Map ([2601.05432](https://arxiv.org/html/2601.05432)) | Multi-turn map agent; related to idea 5 |
 | HyGAE ([2607.23605](https://arxiv.org/pdf/2607.23605)) | Turn-level advantage for VLM agent RL (VIRL street view) |
 | VAGEN ([2510.16907](https://arxiv.org/pdf/2510.16907)) | Multi-turn VLM agent RL framework |
 | PivotRL ([2603.21383](https://arxiv.org/abs/2603.21383)) | Branching rollouts from intermediate states |
+
+### Added 2026-12-22 (details and reading depth in `docs/Literature_update_2026-12-22.md`)
+
+| Work | Why it matters |
+|---|---|
+| **FineEnvs GeoGuesser** ([repo](https://github.com/adithya-s-k/FineEnvs/tree/main/03-geoguesser), no paper found) | **Closest existing work:** RL on a moving GeoGuessr agent; it learned to stop looking |
+| ActiveGeo ([2609.19662](https://arxiv.org/abs/2609.19662)) | GRPO with a gain-minus-cost reward for choosing drone views and stopping; no confidence-stop baseline |
+| GeoBayes (AAAI '26, [paper](https://ojs.aaai.org/index.php/AAAI/article/view/37855)) | Bayesian updates over candidate locations; one static image, training-free |
+| EAGLE ([2611.25866](https://arxiv.org/abs/2611.25866)) | Belief grid + PPO for aerial target search |
+| ERGeoBench ([2605.31251](https://arxiv.org/abs/2605.31251)) | Look-around benchmark on street-view panoramas (our E1); evaluation only |
 
 ### Still open ❓
 
@@ -471,7 +501,7 @@ Three environments, kept cleanly separate as the review asked:
 - Whether CC-BY-SA terms reach trained weights.
 - Current Qwen-VL small-model lineup.
 - Kaggle quota details.
-- **Concurrent work:** repeat the search monthly.
+- **Concurrent work:** repeat the search monthly (last: 2026-12-22). Include GitHub and Hugging Face, not only papers.
 
 ---
 
