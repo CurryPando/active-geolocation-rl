@@ -89,9 +89,9 @@ Tests H3 and H6. The prompts are built and scored on the laptop; only the VLM ru
 1. Build the bundle (about 35 s): `uv run python scripts/phase3b/build_bundle.py`.
 2. Upload the two files in `runs/phase3b/bundle/` to Kaggle as a **private** dataset. Keep `runs/phase3b/jobs_meta.csv` here: it holds the true locations.
 3. Import `notebooks/kaggle/vlm_probe.ipynb`, add the dataset as an input, and set Accelerator to GPU T4 x2 and Internet to On.
-4. **Dev run:** leave `STAGE = "dev"` and Run All. It prints the estimated time of the full run.
+4. **Dev run:** leave `STAGE = "dev"`, then Save Version → Save & Run All (Commit). It runs in the background; an interactive session can be cancelled part-way. The log shows the estimated time of the full run.
 5. Download the output with `kaggle kernels output <user>/<slug> -p runs/phase3b/out`, then run `uv run python scripts/phase3b/analyse.py --dev` and read `runs/phase3b/dev.md`. If a prompt changes, repeat from step 1.
-6. **Full run:** set `STAGE = "full"`, then Save Version → Save & Run All. If the time budget runs out, add the previous output as an input and run again; finished answers are skipped.
+6. **Full run:** set `STAGE = "full"` and save a version the same way. Expect about 13 h, so two sessions: when the first ends, add its output as an input and run again; finished answers are skipped. The report cell says how many answers are missing.
 7. Download again and run `uv run python scripts/phase3b/analyse.py`.
 
 The notebook is generated from `src/georl/vlm/runner.py`. After changing that file, run `uv run python scripts/build_kaggle_notebook.py`.

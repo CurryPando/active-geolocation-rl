@@ -207,11 +207,12 @@ bundle has no true locations; scoring happens on the laptop.
 - **Settings:** Accelerator **GPU T4 x2**, Internet **On**.
 - **Optional:** a Kaggle secret `HF_TOKEN`, to avoid anonymous rate limits.
 
-**Two runs**
+**Two runs**, both with **Save Version → Save & Run All (Commit)**. That runs in the background and keeps the log and
+the output; an interactive session can be cancelled part-way.
 
-1. `STAGE = "dev"`: Run All. This answers the validation prompts, checks batching and prints the speed. Download the
+1. `STAGE = "dev"`. This answers the validation prompts, checks batching and prints the speed. Download the
    output and run `scripts/phase3b/analyse.py --dev`. Prompts may still change after this.
-2. `STAGE = "full"`: **Save Version → Save & Run All (Commit)**. Prompts are frozen from here on.
+2. `STAGE = "full"`. Prompts are frozen from here on.
 
 If the time budget runs out, add this notebook's previous output as an input (**Add Input → Notebook Output**)
 and run again. Finished answers are skipped.
@@ -223,7 +224,7 @@ VLM_CONFIG = """\
 STAGE = "dev"  # "dev" first, then "full"
 MODELS = [  # run in this order; blocks are start indices (experiments/H3_belief_text/README.md)
     {"name": "Qwen/Qwen3.5-4B", "gpus": 1, "blocks": ["0", "1", "2"]},  # primary: one copy per GPU
-    {"name": "Qwen/Qwen3.5-9B", "gpus": 2, "blocks": ["0"]},            # secondary: one copy across both GPUs
+    {"name": "Qwen/Qwen3.5-9B", "gpus": 2, "blocks": ["0"], "batch_h6": 12},  # secondary: one copy across both GPUs; 24 ran out of memory
 ]
 TIME_BUDGET_H = 11.0  # for all models together (the session cap is about 12 h)
 OUT_DIR = "/kaggle/working/vlm_probe"
@@ -231,6 +232,7 @@ OUT_DIR = "/kaggle/working/vlm_probe"
 
 VLM_SETUP = """\
 !nvidia-smi --query-gpu=name,memory.total --format=csv
+# pip may report conflicts with litellm, datasets or gradio. This notebook does not use them.
 !pip install -q "transformers==5.25.1" accelerate
 import json, os, shutil, subprocess, sys, time
 from pathlib import Path
@@ -257,25 +259,54 @@ print(BUNDLE, "|", len(JOBS), "jobs |", {d.name: len(vr.done_ids(d)) for d in OU
 """
 
 VLM_RUN = """\
-def run_model(m, blocks, hours):
+def run_model(m, blocks, hours, attempts=3):
+    # One worker per model copy. Copies load one after the other: in the second dev run, one of two 4B copies
+    # died while both were loading. A worker that dies is started again and resumes.
     out = OUT / m["name"].split("/")[-1]
+    out.mkdir(parents=True, exist_ok=True)
     n = max(1, N_GPUS // m["gpus"])
-    procs = []
-    for w in range(n):
+    end = time.time() + hours * 3600
+
+    def start(w):
         gpus = range(w * m["gpus"], min((w + 1) * m["gpus"], N_GPUS))
         cmd = [sys.executable, "vlm_runner.py", "--bundle", str(BUNDLE), "--out", str(out), "--model", m["name"],
-               "--worker", f"{w}/{n}", "--hours", f"{hours:.2f}", "--device-map", "cuda:0" if m["gpus"] == 1 else "auto",
-               "--blocks", *blocks]
+               "--worker", f"{w}/{n}", "--hours", f"{(end - time.time()) / 3600:.4f}",
+               "--device-map", "cuda:0" if m["gpus"] == 1 else "auto",
+               "--batch-h6", str(m.get("batch_h6", 24)), "--blocks", *blocks]
         env = {**os.environ, "CUDA_VISIBLE_DEVICES": ",".join(map(str, gpus)), "TOKENIZERS_PARALLELISM": "false"}
-        procs.append(subprocess.Popen(cmd, env=env))
-    codes = [p.wait() for p in procs]
-    if any(codes):
-        # Not raised: a failed notebook version could lose the answers already written.
-        print(f"!!! {m['name']}: worker exit codes {codes}; see the log above, then rerun to resume")
+        ready = out / f"meta_{w}.json"  # the runner writes this once its model is loaded
+        ready.unlink(missing_ok=True)
+        p = subprocess.Popen(cmd, env=env)
+        while p.poll() is None and not ready.exists():
+            time.sleep(1)
+        return p
+
+    procs, tries, todo = {}, dict.fromkeys(range(n), 0), list(range(n))
+    while todo:
+        w = todo.pop(0)
+        tries[w] += 1
+        procs[w] = start(w)
+        while procs and not todo:
+            for w, p in list(procs.items()):
+                if p.poll() is None:
+                    continue
+                del procs[w]
+                if p.returncode:
+                    # Not raised: a failed notebook version could lose the answers already written.
+                    note = (f"!!! {m['name']}: worker {w} died on attempt {tries[w]} with exit code {p.returncode} "
+                            "(-9 usually means the machine ran out of memory)")
+                    print(note, flush=True)
+                    with (OUT / "failures.txt").open("a") as fh:
+                        fh.write(note + "\\n")
+                    if tries[w] < attempts and end - time.time() > 600:
+                        todo.append(w)
+            if procs and not todo:
+                time.sleep(2)
     return out
 
 N_GPUS = len(subprocess.check_output(["nvidia-smi", "-L"], text=True).strip().splitlines())
 t0 = time.time()
+(Path.home() / ".cache/torch/kernels").mkdir(parents=True, exist_ok=True)  # else both workers warn about it
 from huggingface_hub import snapshot_download
 for m in MODELS:
     left = TIME_BUDGET_H - (time.time() - t0) / 3600
@@ -296,6 +327,10 @@ for m in MODELS:
         continue
     workers = max(1, N_GPUS // m["gpus"])
     print("\\n" + m["name"], [json.loads(p.read_text())["dtype_used"] for p in out.glob("meta_*.json")])
+    want = {j["id"] for j in JOBS if j["block"] in (["dev"] if STAGE == "dev" else m["blocks"])}
+    lost = len(want - set(rows))
+    print(f"  !!! {lost} of {len(want)} answers are missing; run again with this output as an input" if lost
+          else f"  all {len(want)} answers are present")
     est = 0.0
     for kind in ("h3", "h6"):
         got = [r for i, r in rows.items() if i.startswith(kind)]
@@ -317,11 +352,11 @@ VLM_BATCH_CHECK = """\
 if STAGE == "dev":
     m = MODELS[0]
     ref = {r["id"]: r["text"] for p in (OUT / m["name"].split("/")[-1]).glob("gen_*.jsonl") for r in vr.read_jsonl(p)}
-    some = [j for j in JOBS if j["block"] == "dev" and j["kind"] == "h3"][:24]
+    some = [j for j in JOBS if j["block"] == "dev" and j["kind"] == "h3" and j["id"] in ref][:24]
     vlm, _ = vr.load_vlm(m["name"], "float16", "cuda:0", some[:1], vr.Images(BUNDLE))
     one = {j["id"]: vlm.generate([j], vr.Images(BUNDLE))[0]["text"] for j in some}
     last = lambda t: t.strip().splitlines()[-1] if t.strip() else ""
-    same = [last(one[i]) == last(ref.get(i, "")) for i in one]
+    same = [last(one[i]) == last(ref[i]) for i in one]
     print(f"same final answer with batch size 1: {sum(same)}/{len(same)}")
 """
 

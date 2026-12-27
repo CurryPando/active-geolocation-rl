@@ -169,8 +169,11 @@ def main(argv=None) -> None:
     probe = max(todo, key=lambda j: len(j["images"]))
     vlm, dtype = load_vlm(a.model, a.dtype, a.device_map, [probe], load)
     (out / f"meta_{worker}.json").write_text(json.dumps({**vars(a), "dtype_used": dtype}), encoding="utf-8")
-    t_gen, k = time.time(), 0
+    print(f"[{a.worker}] model ready in {dtype} after {time.time() - t0:.0f} s; generating", flush=True)
+    t_gen, t_print, k, n_batch = time.time(), 0.0, 0, 0
     with (out / f"gen_{worker}.jsonl").open("a", encoding="utf-8") as fh:
+        if fh.tell():
+            fh.write("\n")  # a worker killed mid-line must not swallow the next answer; blank lines are skipped
         for batch in batches(todo, sizes):
             if (time.time() - t0) / 3600 > a.hours:
                 print(f"[{a.worker}] time budget reached with {len(todo) - k} jobs left", flush=True)
@@ -187,10 +190,11 @@ def main(argv=None) -> None:
                 r.update(block=batch[0]["block"], sec=round((time.time() - t) / len(batch), 3))
                 fh.write(json.dumps(r, ensure_ascii=False) + "\n")
             fh.flush()
-            if (k + len(batch)) // 200 > k // 200:
-                rate = (k + len(batch)) / (time.time() - t_gen)
-                print(f"[{a.worker}] {k + len(batch)}/{len(todo)}, {rate:.2f} jobs/s", flush=True)
-            k += len(batch)
+            k, n_batch, now = k + len(batch), n_batch + 1, time.time()
+            if n_batch <= 5 or now - t_print > 60 or k == len(todo):  # a silent run looks like a hung one
+                print(f"[{a.worker}] {k}/{len(todo)} answers, {now - t_gen:.0f} s, last batch: {len(batch)} "
+                      f"{batch[0]['kind']} in {now - t:.0f} s", flush=True)
+                t_print = now
 
 
 if __name__ == "__main__":

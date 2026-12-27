@@ -265,7 +265,7 @@ Three environments, kept cleanly separate as the review asked:
 | RL only ties the simple rule | policy − best mix of stopping rules at equal steps +2 [−22, +24] (H5 follow-up) |
 
 - **Dropped from the earlier headline:** "mostly semantic" (H0b: readable text adds only about 20 points), the expected-score reward (H4: no gain) and "learns when moving pays" (H5: a tie).
-- **Scope:** a small policy over a cached belief, Mapillary imagery, argmax commit. It says nothing yet about VLM agents (M2).
+- **Scope:** a small policy over a cached belief, Mapillary imagery, argmax commit. For VLMs there are only the frozen, static probes of Phase 3b: they read the belief but add nothing measurable to it (H3). Nothing here is about trained VLM agents (M2).
 
 ---
 
@@ -387,7 +387,12 @@ Three environments, kept cleanly separate as the review asked:
 **Phase 3b: Frozen VLM probes: H3, H6** *(Kaggle, about 10–20 GPU-h total)*
 - A Qwen-VL 3B/7B static probe with vs. without the belief summary.
 - A hypothesis-conditioned prompt on the deceptive-start split.
-- **Code ready (2026-12-23), Kaggle runs pending.** Rules were fixed before any VLM output was seen: `experiments/H3_belief_text/`, `experiments/H6_hypotheses/`. How to run: `README.md`, "Phase 3b".
+- ✅ **Done (2026-12-26).** 34,510 answers, about 13 h on 2× T4.
+  - **H3 promising (narrow):** the 4B reads the belief (+572 [+492, +652] over the photo alone) but does not beat the no-VLM decoder (+35 [−23, +94]). The 9B agrees. It also follows a *wrong* belief about 40% of the time.
+  - **H6 inconclusive:** asking for evidence for and against each hypothesis recovers more wrong starts (+4.6 pp [+2.2, +7.0]) but breaks right ones (−198 points [−263, −138]).
+  - **The 4-view decoder, with no VLM, beats every prompt on wrong starts** (31.1% right, against 21.5% for the best prompt).
+  - **For M2:** keep `commit(D)` as the default; show the list of candidates, without the for-and-against instruction; refresh the belief text after every view. The VLM has to earn its place by adding to the belief (Phase 5's belief-update action), not by guessing coordinates. The decoder is the baseline to beat.
+- **Setup.** Rules were fixed before any VLM output was seen: `experiments/H3_belief_text/`, `experiments/H6_hypotheses/`. How to run: `README.md`, "Phase 3b".
   - **Models:** Qwen3.5-4B (primary; the size M2 starts with, and the model FineEnvs trained), Qwen3.5-9B on a third of the episodes (secondary).
   - **H3** adds two controls to with / without the belief: another location's belief (does the model read it?) and the no-VLM decoder (does the model add anything?).
   - **H6** compares the hypothesis prompt with a control that has the same information and token limit, on 1,274 deceptive cases, plus as many confident-right cases to catch harm.

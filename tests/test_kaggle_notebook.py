@@ -72,3 +72,50 @@ def test_notebook_code_cells_parse(build):
             continue
         lines = [ln for ln in "".join(cell["source"]).splitlines() if not ln.startswith(("!", "%%"))]
         ast.parse("\n".join(lines))
+
+
+FAKE_RUNNER = """
+import sys, time
+from pathlib import Path
+a = sys.argv
+out, w = Path(a[a.index("--out") + 1]), a[a.index("--worker") + 1][0]
+log = lambda what: (out / "events.txt").open("a").write(f"{what}{w} ")
+log("start")
+first = not (out / f"tried_{w}").exists()
+(out / f"tried_{w}").touch()
+if w == "0" and (first or (out / "always_die").exists()):
+    sys.exit(3)
+time.sleep(0.5)
+log("ready")
+(out / f"meta_{w}.json").touch()
+"""
+
+
+@pytest.mark.parametrize("always_die, starts_of_0", [(False, 2), (True, 3)])
+def test_vlm_workers_load_in_turn_and_a_dead_one_is_restarted(tmp_path, monkeypatch, always_die, starts_of_0):
+    import os
+    import subprocess
+    import sys
+    import time
+
+    (tmp_path / "vlm_runner.py").write_text(FAKE_RUNNER)
+    (tmp_path / "Toy").mkdir()
+    if always_die:
+        (tmp_path / "Toy" / "always_die").touch()
+    monkeypatch.chdir(tmp_path)
+    ns = {"os": os, "subprocess": subprocess, "sys": sys, "time": time, "OUT": tmp_path, "BUNDLE": tmp_path, "N_GPUS": 2}
+    exec(_builder().VLM_RUN.split("N_GPUS = len(")[0], ns)
+    ns["run_model"]({"name": "x/Toy", "gpus": 1}, ["dev"], 1.0)
+    events = (tmp_path / "Toy" / "events.txt").read_text().split()
+    assert events.count("start0") == starts_of_0 and events.count("ready1") == 1
+    assert ("ready0" in events) != always_die
+    loading = 0  # never two workers loading at once (a worker 0 that dies leaves no "ready0")
+    for e in events:
+        if e == "start1":
+            assert loading == 0
+            loading = 1
+        elif e == "ready1":
+            loading = 0
+        elif e == "start0":
+            assert loading == 0
+    assert len((tmp_path / "failures.txt").read_text().splitlines()) == starts_of_0 - (not always_die)

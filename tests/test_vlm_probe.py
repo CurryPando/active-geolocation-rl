@@ -49,6 +49,8 @@ def test_prompts_differ_only_where_they_should():
     ("Latitude: 12.5, Longitude: -8", (12.5, -8.0)),
     ('{"lat": 123, "lon": 4}', None),
     ("I do not know.", None),
+    ('{"country": "Unknown", "lat": 0.0, "lon": 0.0}', None),  # an abstention, not a guess in the Atlantic
+    ('{"country": "Ghana", "lat": 5.6, "lon": 0.0}', (5.6, 0.0)),
 ])
 def test_parse_guess(text, want):
     assert parse_guess(text) == want
@@ -114,7 +116,7 @@ def make_bundle(path, jobs):
     (path / "jobs.jsonl").write_text("\n".join(map(json.dumps, jobs)), encoding="utf-8")
 
 
-def test_runner_end_to_end_and_resume(tmp_path):
+def test_runner_end_to_end_and_resume(tmp_path, capsys):
     pytest.importorskip("torch")
     tiny_qwen(tmp_path / "model")
     jobs = _jobs(3) + [{"id": "h3-text", "block": "0", "kind": "h3", "images": [], "prompt": "where", "max_new": 4}]
@@ -123,6 +125,8 @@ def test_runner_end_to_end_and_resume(tmp_path):
     args = ["--bundle", str(bundle), "--out", str(tmp_path / "out"), "--model", str(tmp_path / "model"), "--dtype",
             "float32", "--device-map", "cpu", "--blocks", "0", "1", "--batch-h3", "2", "--batch-h6", "2"]
     runner.main(args + ["--limit", "4"])
+    log = capsys.readouterr().out
+    assert "model ready in float32" in log and all(f"[0/1] {k}/4 answers" in log for k in (1, 3, 4))  # every batch
     gen = tmp_path / "out" / "gen_0.jsonl"
     assert len(runner.read_jsonl(gen)) == 4
     with gen.open("a", encoding="utf-8") as fh:  # the session died in the middle of a line

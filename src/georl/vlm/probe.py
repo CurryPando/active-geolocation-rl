@@ -59,7 +59,8 @@ def belief_text(hyps: Sequence[Hypothesis]) -> str:
 
 # ------------------------------------------------------------------ prompts
 _JSON = ('{"country": "<name>", "lat": <latitude>, "lon": <longitude>}\n'
-         "Use decimal degrees, negative for south and west. Always give your best guess.")
+         "Use decimal degrees, negative for south and west. You must commit to a real country and a point inside it, "
+         "even if you are very unsure. \"Unknown\" and 0, 0 are not allowed.")
 _SHORT = "\n\nWrite one short sentence naming your main evidence. Then, on the last line, write only this JSON:\n" + _JSON
 _FINAL = "Use at most 300 words. Then, on the last line, write only this JSON:\n" + _JSON
 _GOAL = "Estimate where on Earth it was taken, as close to the true point as you can."
@@ -108,7 +109,10 @@ _PAIR = re.compile(rf'"?lat(?:itude)?"?\s*[:=]\s*"?{_NUM}.{{0,40}}?"?lon(?:gitud
 
 
 def parse_guess(text: str) -> tuple[float, float] | None:
-    """(lat, lon) from the last valid JSON object, else the last lat / lon pair. None if there is no legal point."""
+    """(lat, lon) from the last valid JSON object, else the last lat / lon pair.
+
+    None if there is no legal point, or if the answer is 0, 0: models write that when they decline to guess.
+    """
     found = []
     for m in _OBJ.finditer(text):
         try:
@@ -119,7 +123,9 @@ def parse_guess(text: str) -> tuple[float, float] | None:
     if not found:
         found = [(float(a), float(b)) for a, b in _PAIR.findall(text)]
     found = [g for g in found if abs(g[0]) <= 90 and abs(g[1]) <= 180]
-    return found[-1] if found else None
+    if not found or max(map(abs, found[-1])) < 0.01:
+        return None
+    return found[-1]
 
 
 __all__ = ["Hypothesis", "MAX_NEW", "TOP_K", "belief_text", "fuse", "h3_prompt", "h6_prompt", "hypotheses", "parse_guess"]

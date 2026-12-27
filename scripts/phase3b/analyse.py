@@ -161,7 +161,7 @@ def main() -> None:
         if df.empty:
             continue
         role = "primary" if model == PRIMARY else "secondary"
-        n_want = len(meta)
+        n_want = int(meta.block.isin(df.block.unique()).sum())  # the secondary model runs fewer blocks
         note = f"{len(df)} of {n_want} jobs answered; {df.capped.mean():.1%} hit the token limit."
         for h, fn in (("H3", h3), ("H6", h6)):
             body, verdict = fn(df)
