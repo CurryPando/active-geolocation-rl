@@ -1,7 +1,7 @@
 # H2: A fusion rule stays calibrated as the number of views grows
 
 - **Status:** done (2026-12-03)
-- **Verdict:** **promising, narrower than first reported** (revised 2026-12-03 after `docs/Phase0_1_critique.md`). The product rule collapses (robust). Sublinear pooling with β ≈ 0.75 passes on every seed with CIs. No α/t^β rule fit by NLL is calibrated at *both* t = 1 and t = 8.
+- **Verdict:** **promising, narrower than first reported** (revised 2026-12-03 after `docs/reviews/Phase0_1_critique.md`). The product rule collapses (robust). Sublinear pooling with β ≈ 0.75 passes on every seed with CIs. No α/t^β rule fit by NLL is calibrated at *both* t = 1 and t = 8.
 - **Milestone:** M1
 - **Compute:** laptop GPU
 

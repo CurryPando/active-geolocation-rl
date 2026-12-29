@@ -1,6 +1,6 @@
 """Post-hoc H0a diagnostic: single-view score by heading relative to the road.
 
-Added after the Phase 2 review (docs/Phase2_critique.md, point 2). For every view of every
+Added after the Phase 2 review (docs/reviews/Phase2_critique.md, point 2). For every view of every
 evaluation-half location, scores the view's own argmax cell against its node (as if that
 node were the truth), and groups views by the angle between the view heading and
 

@@ -425,7 +425,7 @@ def _gsem_row(df: pd.DataFrame) -> tuple[str, str, str, str]:
 def robustness(args) -> None:
     """Exploratory, NOT part of the pre-registered test: is the H0b result robust, and what drives it?
 
-    Added after the external review (docs/Phase2_critique.md, point 3). Writes results_robustness.md with
+    Added after the AI review (docs/reviews/Phase2_critique.md, point 3). Writes results_robustness.md with
     (1) per-location concentration of G_sem(10), (2) an eps sweep for the frozen clues and the precision oracle,
     (3) every parameter setting that tied with the frozen one on calibration, re-scored on eval, and
     (4) the composition of the calibration and evaluation locations.
@@ -437,7 +437,7 @@ def robustness(args) -> None:
     oracle = {l: {n: [c for c in cl if truth[l] in c.countries] for n, cl in nc.items()} for l, nc in clues.items()}
     df = evaluate(vis, clues, truth, p)
     L = ["# H0b robustness (eval split, exploratory)", "",
-         "Not part of the pre-registered test. Added after the external review (`docs/Phase2_critique.md`, point 3). "
+         "Not part of the pre-registered test. Added after the AI review (`docs/reviews/Phase2_critique.md`, point 3). "
          f"`views(d)` is a **reach-ball ceiling**: all 8 headings of every node within d hops, pooled. It is not a "
          f"budget-40 agent. Frozen parameters: `{asdict(p)}`.", ""]
 
@@ -588,7 +588,7 @@ def budget_matched(args) -> None:
     reach = pd.read_csv(OUT / "rows_eval.csv", dtype={"loc": str})
     reach = reach[(reach.d == PRIMARY_D) & reach["loc"].isin(locs)]
     L = ["# H0b: clue gain for the budget-40 frontier agent (eval split, exploratory)", "",
-         "Not part of the pre-registered test (added after the external review, `docs/Phase2_critique.md` point 3). "
+         "Not part of the pre-registered test (added after the AI review, `docs/reviews/Phase2_critique.md` point 3). "
          f"{df['loc'].nunique()} evaluation locations × {df.start.nunique()} starts × {df.seed.nunique()} head seeds; the "
          "agent is the H0a frontier explorer (`frontier_s1_k39`: one heading per node, 39 steps, ~38 nodes). Its belief "
          "is its own pooled views; clues use the frozen H0b parameters. The pre-registered G_sem(10) is the same "

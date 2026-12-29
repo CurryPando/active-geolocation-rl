@@ -2,7 +2,7 @@
 
 - **Status:** done 2026-12-16
 - **Verdict:** **promising** (pre-registered rule): movement headroom +436 [+339, +538]; tuned frontier explorer +284 [+191, +380] over look-around. The verdict rests on the frontier explorer, which uses no truth.
-- **Post-hoc revision (2026-12-17, after the external review):** the oracle's luck is far larger than the original null's +66. In the real score regime it is +288 [+222, +354]. The luck-corrected movement headroom is +149 [+96, +205]. With luck subtracted, oracle E2 does **not** beat the frontier explorer (−48 [−146, +52]). See "Post-hoc: oracle luck" below.
+- **Post-hoc revision (2026-12-17, after the AI review):** the oracle's luck is far larger than the original null's +66. In the real score regime it is +288 [+222, +354]. The luck-corrected movement headroom is +149 [+96, +205]. With luck subtracted, oracle E2 does **not** beat the frontier explorer (−48 [−146, +52]). See "Post-hoc: oracle luck" below.
 - **Milestone:** M1
 - **Compute:** laptop (CPU; cached cell log-probs, no GPU at run time)
 
@@ -49,8 +49,8 @@ See `results.md`.
 **Post-hoc addition (2026-12-16, after a 1-seed / 1-start smoke run, before the full run):** a null control. The oracle picks views using the truth, so with more views to choose from it can gain just by picking lucky ones. `DonorPanoGraphEnv` keeps each location's graph and truth but serves another location's views; oracle E2 − oracle E1 there measures that luck-only gain. It is reported next to the real headroom and does **not** change the pre-registered verdict rule above.
 - **Re-run with Mapillary-fitted α/β (0.36, 0.90)** (`results_refit.md`, 2026-12-16): verdict unchanged (headroom +403 [+304, +505], null +55, frontier +284). Only the confidence stop and the oracle's tie-break change. The calibrated belief makes a *worse* stopping signal (needs 22 steps where the Phase 1 belief needed 12.7 for 3106 points); see `../H2_fusion/results_mapillary.md`.
 
-## Post-hoc: oracle luck in the real score regime (2026-12-17, after the external review)
-The review (`docs/Phase2_critique.md`, point 1) showed that the donor null pairs most locations with a donor ~8,600 km away. There the score curve is flat (look-around on donor views: 442 vs 2869 real), so the null can barely measure luck. Two nulls in a steeper regime were added. Their reading rule was fixed before running (`docs/Phase2_critique_response_plan.md`, WP1):
+## Post-hoc: oracle luck in the real score regime (2026-12-17, after the AI review)
+The review (`docs/reviews/Phase2_critique.md`, point 1) showed that the donor null pairs most locations with a donor ~8,600 km away. There the score curve is flat (look-around on donor views: 442 vs 2869 real), so the null can barely measure luck. Two nulls in a steeper regime were added. Their reading rule was fixed before running (`docs/reviews/Phase2_critique_response_plan.md`, WP1):
 - **Surrogate truth (primary):** real views and graph, with the target moved to a random direction at a distance drawn from real look-around errors (calibration half). Look-around score 1983: much closer to the real 2869 than the donor null's 442, though still flatter.
 - **Band donor (cross-check):** donor views from another country 300–1,500 km away; 128 of 148 locations have one.
 
@@ -65,7 +65,7 @@ The review (`docs/Phase2_critique.md`, point 1) showed that the donor null pairs
 - **Oracle E2 (3669) is not a learnable target.** Phase 3 must beat the non-privileged score-vs-steps frontier (frontier explorer and confidence stop); it cannot borrow headroom from the oracle.
 - Caveat: subtracting luck assumes it adds to real information. The oracle is greedy, so the true ceiling could be higher than oracle E2.
 
-## Post-hoc: heading relative to the road (2026-12-17, after the external review)
+## Post-hoc: heading relative to the road (2026-12-17, after the AI review)
 Road axis = the graph's edge bearings at a node. Per view (`results_heading.md`, 3 seeds): views along a road score 2636, roadside views (90° to every road) 2268, a difference of **+361 [+288, +440]**, the same for single roads and junctions. Relative to the pano's capture compass the effect almost vanishes (+56 [−37, +143]). The compass is often not the travel direction, so the road axis must come from the graph.
 
 Ablations (`results.md`), the same frontier explorer with the camera turned after each move (same nodes, same step cost):

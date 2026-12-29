@@ -97,7 +97,7 @@ def policies(world, budget, radii_km=None):
         "oracle_e2_null": (DonorPanoGraphEnv(world, budget, allow_move=True), lambda e: OracleExplorer(e, ALPHA, BETA), "null"),
         "look_around_null": (DonorPanoGraphEnv(world, budget, allow_move=False), lambda e: LookAround(8), "null"),
     }
-    # post-hoc nulls in the real score regime (after the Phase 2 review, docs/Phase2_critique.md point 1)
+    # post-hoc nulls in the real score regime (after the Phase 2 review, docs/reviews/Phase2_critique.md point 1)
     b1, b2 = (BandDonorPanoGraphEnv(world, budget, allow_move=m, min_km=BAND_KM[0], max_km=BAND_KM[1]) for m in (False, True))
     out |= {"oracle_e1_bnull": (b1, lambda e: OracleExplorer(e, ALPHA, BETA), "null"),
             "oracle_e2_bnull": (b2, lambda e: OracleExplorer(e, ALPHA, BETA), "null"),
@@ -427,7 +427,7 @@ def analyse(args) -> None:
 
 
 def _null_section(ev, has, series, paired, row, frontier) -> list[str]:
-    """Post-hoc null controls for the oracle's luck (docs/Phase2_critique.md point 1)."""
+    """Post-hoc null controls for the oracle's luck (docs/reviews/Phase2_critique.md point 1)."""
     nulls = [("Donor views, any distance (original)", "null"),
              ("Surrogate truth at a real look-around distance (primary)", "snull"),
              (f"Donor views {BAND_KM[0]:.0f}–{BAND_KM[1]:.0f} km away, other country (cross-check)", "bnull")]
@@ -485,7 +485,7 @@ def _null_section(ev, has, series, paired, row, frontier) -> list[str]:
 
 
 def _stop_section(ev, ran, row) -> list[str]:
-    """Confidence stop vs fixed-budget frontier at matched steps (docs/Phase2_critique.md point 4)."""
+    """Confidence stop vs fixed-budget frontier at matched steps (docs/reviews/Phase2_critique.md point 4)."""
     L = ["", "## Confidence stop vs a matched fixed budget (post hoc, evaluation half)", "",
          "Scan-1 confidence stop at each τ against the scan-1 frontier explorer with the smallest fixed budget k that "
          "takes at least as many steps, and against k = 39. Paired per episode; a positive score difference with fewer "
@@ -508,7 +508,7 @@ def _stop_section(ev, ran, row) -> list[str]:
 
 
 def _heading_section(ev, has, row) -> list[str]:
-    """Post-hoc heading ablation (docs/Phase2_critique.md point 2)."""
+    """Post-hoc heading ablation (docs/reviews/Phase2_critique.md point 2)."""
     rows = [("Frontier facing +90° after each move − frontier (k 39)", "frontier_side_s1_k39", "frontier_s1_k39"),
             ("Frontier facing 180° after each move − frontier (k 39)", "frontier_back_s1_k39", "frontier_s1_k39"),
             ("Frontier facing +90° − look around", "frontier_side_s1_k39", "look_around"),

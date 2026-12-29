@@ -16,7 +16,7 @@ At reach **d = 10 graph hops** from the start (reachable within the 40-step budg
 - **G_sem** = score(views ≤ 10 hops + clues ≤ 10 hops) − score(views ≤ 10 hops). Views are all 8 headings of every node in reach, fused with the Mapillary-fit α, β. This is the gain from text *on top of* an agent that has already seen everything visual in reach.
 - **R** = P(a correcting clue lies within 10 hops | A's country at the start node is wrong). A correcting clue names the true country and excludes A's top country.
 
-*Clarification (2026-12-17, after the external review; the criterion itself is unchanged):* "reachable within the 40-step budget" holds for any **one** node at 10 hops, not for the whole ball. `views(10)` pools every node within 10 hops (median 21 nodes, mean 163.7 views, max 58 nodes). That is about 4× what a budget-40 agent sees. Read `views(d)` as an **omniscient reach-ball ceiling**, not as an agent.
+*Clarification (2026-12-17, after the AI review; the criterion itself is unchanged):* "reachable within the 40-step budget" holds for any **one** node at 10 hops, not for the whole ball. `views(10)` pools every node within 10 hops (median 21 nodes, mean 163.7 views, max 58 nodes). That is about 4× what a budget-40 agent sees. Read `views(d)` as an **omniscient reach-ball ceiling**, not as an agent.
 
 Verdict:
 - **Large** if the G_sem CI lower bound is > +100 **or** the R CI lower bound is > 20%.

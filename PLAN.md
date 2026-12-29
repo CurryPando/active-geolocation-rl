@@ -2,9 +2,9 @@
 
 Consolidated from:
 
-- `Ideas from research to address common issues.pdf`: five project ideas (a Gemini research summary, dated 2026-12-01).
-- The doc **Active Geolocation Agent: Architecture Proposal** (2026-11-24): a four-component architecture, a training pipeline and an ablation table.
-- `plan_review.md`: an external review. All six points were accepted, some with refinements (see §11).
+- Five project ideas from a Gemini research summary (2026-12-01).
+- An architecture proposal (2026-11-24): a four-component architecture, a training pipeline and an ablation table.
+- An AI review of the first plan. All six points were accepted, some with refinements (see §11).
 
 Literature claims were checked against the primary papers on 2026-12-02 (see §10).
 
@@ -288,7 +288,7 @@ Three environments, kept cleanly separate as the review asked:
 - ✅ Geocells, the cell head, fusion variants (β sweep) and decoder D (2026-12-03, laptop GPU; `scripts/phase1/`).
   - ✅ **B1** static baseline: 3,201 semantic geocells, MLP head with haversine label smoothing. Score 3606 vs B0's 3395 on the same queries; 237 km median, 73.0% country. Retrieval still wins at 25 km (B0 19.7% vs 7.6%) (`experiments/B1_cell_head/`).
   - ✅ **H1 dead:** expected-score decoding loses to argmax by 39 points (59 on multimodal beliefs), all seeds. It also loses *in distribution* with cell-level ECE ≈ 0.1 (−347 to −404 at 8 views in H2). The belief is miscalibrated in **distance space**: it predicts +166 for D's pick where D disagrees with argmax, and D actually gets −109. Geographic shift alone does not explain it. Phase 2–3 commit with argmax (`experiments/H1_decoder/`).
-  - ✅ **H2 promising, narrower than first reported** (revised after `docs/Phase0_1_critique.md`: leak-free spatial split, signed gaps, bootstrap CIs). The product rule collapses robustly (NLL ×3, ECE 0.45 at 8 views). Near-averaging (β ≈ 0.95) drifts *underconfident* and is a borderline pass (2 of 3 seeds exceed ΔECE +0.03). **β = 0.75 passes on every seed with CIs** but is underconfident at t = 1. No α/t^β rule fit by NLL is calibrated at both ends. Extra views within 2 km improve argmax score by +214 to +283 (same-sequence). That comes from random static views in an unusually hard geographic slice, so it is weak evidence for H0a, not a headroom estimate (`experiments/H2_fusion/`).
+  - ✅ **H2 promising, narrower than first reported** (revised after `docs/reviews/Phase0_1_critique.md`: leak-free spatial split, signed gaps, bootstrap CIs). The product rule collapses robustly (NLL ×3, ECE 0.45 at 8 views). Near-averaging (β ≈ 0.95) drifts *underconfident* and is a borderline pass (2 of 3 seeds exceed ΔECE +0.03). **β = 0.75 passes on every seed with CIs** but is underconfident at t = 1. No α/t^β rule fit by NLL is calibrated at both ends. Extra views within 2 km improve argmax score by +214 to +283 (same-sequence). That comes from random static views in an unusually hard geographic slice, so it is weak evidence for H0a, not a headroom estimate (`experiments/H2_fusion/`).
   - **Lesson:** the sequence-held-out validation split is much easier than OSV-5M test (val 4426 vs test 3587). The cells are equal-count and train is 25% US vs test 11%, so confidence depends strongly on local cell density, and that density mix shifts between splits. Fit calibration parameters on in-distribution held-out data, split spatially. For Phase 2, re-fit α and β on Mapillary episodes, and check signed calibration per step, not just pooled NLL.
 - Output: static baseline, calibration-vs-views plots, decoder result. ✅
 - **Follow-ups (not blocking Phase 2):** PIGEON-style retrieval refinement inside the top cell, for the 25 km gap; a geographically held-out validation split.
@@ -374,7 +374,7 @@ Three environments, kept cleanly separate as the review asked:
   - **From here on:** the minimum-step confidence stop is the baseline to beat, also for M2. Splits are frozen in `experiments/splits.json`; the `test` split is used too.
 - ✅ **Photographer check (2026-12-22):** OSV-5M shares photographers between train and test (arXiv 2611.38924). H0a and H5 hold for seen and unseen photographers alike (`experiments/photographer_split/`).
   - B1 scores 453 [182, 693] points lower on unseen photographers at matched places, and is more overconfident there (+6 points matched, +22 raw). Quote OSV-5M levels with that caveat and with photographer-clustered CIs (±77, not ±16).
-- **Fixed before any PPO run (2026-12-17, from the Phase 2 review; `docs/Phase2_critique_response.md`):**
+- **Fixed before any PPO run (2026-12-17, from the Phase 2 review; `docs/reviews/Phase2_critique_response.md`):**
   - **What to expect.** Phase 2 shows no headroom above the frontier explorer once the oracle's luck is removed: the luck-corrected oracle E2 − frontier is −48 [−146, +52]. The confidence stop already matches fixed budgets with fewer steps. So H5 may well win on *steps at equal score* rather than on score. A negative score result is plausible and will be reported as such. Paired CIs at matched budgets are about ±40–60 points wide, so smaller effects cannot be resolved with 148 eval locations.
   - **Observation (Tier-S):** the calibrated self-assessed score E[S] (α 0.36, β 0.90) **plus** raw belief diagnostics: views seen, top-1 probability, top-1 − top-2 margin, entropy, and the Phase 1-parameter E[S] (α 0.45, β 0.75), which ranks episodes better for stopping. The β = 0.9 belief alone saturates as a stopping signal (H2 follow-up). `Φ_true` (H4) stays on the calibrated belief.
   - **H5 criterion, made concrete.** Baseline Pareto set = scan-1 frontier explorer at k ∈ {8, 16, 24, 32, 39} ∪ Phase 1-parameter confidence stop at τ ∈ {1500, …, 4500} (full grid in `experiments/H0a_headroom/results.md`). For a policy with mean steps n̄, the reference is the baseline point with the highest score among those using ≤ n̄ mean steps.
@@ -515,7 +515,7 @@ Three environments, kept cleanly separate as the review asked:
 
 ---
 
-## 11. External review (`plan_review.md`): evaluation and changes
+## 11. AI review of the first plan: evaluation and changes
 
 | # | Review point | Verdict | What changed |
 |---|---|---|---|
@@ -533,20 +533,26 @@ Three environments, kept cleanly separate as the review asked:
 ## 12. Repo layout
 
 ```
-PLAN.md  plan_review.md  README.md  pyproject.toml
-configs/                 # one per experiment
+README.md  PLAN.md  pyproject.toml  uv.lock
 src/georl/
-  envs/                  # E0 static, E1 look-only, E2 pano graph, mapillary graph builder, forced-commit wrapper
-  perception/            # encoder caching, geocells, cell head, belief fusion (β pooling)
-  symbolic/              # A2: OCR, language ID, gazetteer / regex clue matching → p(text|g)
+  geo.py, splits.py      # distances; the frozen location splits
+  envs/                  # E1 look-only, E2 pano graph, Mapillary graph builder, toy world, forced-commit wrapper
+  perception/            # encoder caching, geocells, cell head, belief fusion (β pooling), calibration
+  symbolic/              # A2: OCR → clues (script, phone, domain, place names) → p(text|g)
   decoders/              # argmax, expected-score
-  policies/              # never-move, look-only, random, greedy, oracle, tier-S PPO, VLM probe
-  rewards/               # score fn, Φ_true, step costs
-  eval/                  # metrics, splits, plots
-experiments/<H-id>/      # README (hypothesis + kill criterion, written first), config, results.md
+  policies/              # never-move, look-around, random walk, frontier explorer, confidence stop, oracle
+  rewards/               # score fn, Φ_true
+  tier_s/                # batched simulator, small policy, PPO
+  vlm/                   # frozen VLM probe: prompts, answer parsing, Kaggle runner
+  eval/                  # episode harness, metrics, bootstrap CIs
+scripts/phase{1,2,3,3b}/ # one script per stage or study
+scripts/m2/              # GPU-hour estimate for M2
+experiments/<H-id>/      # README (hypothesis + kill criterion, written first), results.md
 notebooks/kaggle/        # self-contained notebooks for Kaggle runs (embedding, VLM probes)
-data/                    # gitignored caches
-docs/lit/                # verified one-page paper notes
+docs/                    # literature update, H5 follow-up plan, M2 compute estimate
+docs/reviews/            # reviews of Phases 0–2 and the responses to them
+tests/                   # pytest suite
+data/, runs/             # gitignored caches and run outputs
 ```
 
 **Conventions:**

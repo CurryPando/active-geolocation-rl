@@ -1,6 +1,6 @@
 # H0b: clue gain for the budget-40 frontier agent (eval split, exploratory)
 
-Not part of the pre-registered test (added after the external review, `docs/Phase2_critique.md` point 3). 100 evaluation locations × 5 starts × 3 head seeds; the agent is the H0a frontier explorer (`frontier_s1_k39`: one heading per node, 39 steps, ~38 nodes). Its belief is its own pooled views; clues use the frozen H0b parameters. The pre-registered G_sem(10) is the same quantity on top of the 10-hop reach-ball ceiling.
+Not part of the pre-registered test (added after the AI review, `docs/reviews/Phase2_critique.md` point 3). 100 evaluation locations × 5 starts × 3 head seeds; the agent is the H0a frontier explorer (`frontier_s1_k39`: one heading per node, 39 steps, ~38 nodes). Its belief is its own pooled views; clues use the frozen H0b parameters. The pre-registered G_sem(10) is the same quantity on top of the 10-hop reach-ball ceiling.
 
 | Agent | Visual score | + clues | Clue gain | Any clue | Clue naming the true country | Misleading clue |
 |---|---|---|---|---|---|---|

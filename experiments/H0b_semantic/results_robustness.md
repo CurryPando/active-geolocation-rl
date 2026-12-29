@@ -1,6 +1,6 @@
 # H0b robustness (eval split, exploratory)
 
-Not part of the pre-registered test. Added after the external review (`docs/Phase2_critique.md`, point 3). `views(d)` is a **reach-ball ceiling**: all 8 headings of every node within d hops, pooled. It is not a budget-40 agent. Frozen parameters: `{'tau_conf': 0.3, 'tau_script': 0.8, 'script_margin': 0.0, 'eps': 0.2, 'gazetteer': False, 'min_script_chars': 2}`.
+Not part of the pre-registered test. Added after the AI review (`docs/reviews/Phase2_critique.md`, point 3). `views(d)` is a **reach-ball ceiling**: all 8 headings of every node within d hops, pooled. It is not a budget-40 agent. Frozen parameters: `{'tau_conf': 0.3, 'tau_script': 0.8, 'script_margin': 0.0, 'eps': 0.2, 'gazetteer': False, 'min_script_chars': 2}`.
 
 ## 1. Where G_sem(10) comes from
 

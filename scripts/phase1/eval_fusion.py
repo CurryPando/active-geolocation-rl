@@ -11,7 +11,7 @@ half, with 95% bootstrap CIs that resample whole components.
 History: the pre-registered plan fit on the train-side validation split, but that split
 is far easier than OSV-5M test, so parameters fit there do not transfer (they are still
 recorded in fusion_results.json). A first re-run split by anchor sequence, which leaked
-672 shared images between the cross-sequence halves (docs/Phase0_1_critique.md, point 3).
+672 shared images between the cross-sequence halves (docs/reviews/Phase0_1_critique.md, point 3).
 
 Writes experiments/H2_fusion/results.md and calibration_vs_views.png.
 """

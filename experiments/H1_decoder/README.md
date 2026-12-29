@@ -51,7 +51,7 @@ D maximises expected score *if the belief is calibrated*, so the loss points at 
 
 - **The sequence-held-out validation split is far easier than OSV-5M test** (4426 vs 3587). Different sequences of the same places leak geography; the OSV-5M test set is geographically separated from train.
 
-## Revised diagnosis (2026-12-03, after `docs/Phase0_1_critique.md`)
+## Revised diagnosis (2026-12-03, after `docs/reviews/Phase0_1_critique.md`)
 The first write-up blamed "belief miscalibration under geographic shift". That is incomplete: **expected-score decoding also loses when there is no shift and cell-level calibration is good.**
 
 - **In distribution, D still loses.** In H2, α is fit on a calibration half of the same episode distribution and top-1 ECE is 0.09–0.12. Yet expected-score − argmax on `same_sequence` with the NLL-fit rule is −388 to −438 at t = 1 and −347 to −404 at t = 8, all 95% CIs below 0 (`../H2_fusion/results.md`). On train-side val (no shift) the gain is only +3. Low cell-level ECE does not make the belief good enough for D.

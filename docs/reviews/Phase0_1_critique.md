@@ -1,3 +1,5 @@
+> This review was written by an AI model. Each point was checked against the raw data before any conclusion changed: see [the response](Phase0_1_critique_response.md).
+
 ### Overall Assessment
 
 The engineering and experimental discipline are solid, and **all three headline verdicts follow from the data**:

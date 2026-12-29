@@ -1,5 +1,7 @@
 # Phase 2 Review & Critique (Environments E1/E2, H0a, H2 Refit, H0b)
 
+> This review was written by an AI model. Each point was checked against the raw data before any conclusion changed: see [the response](Phase2_critique_response.md).
+
 *Reviewed 2026-12-17 against `PLAN.md`, `experiments/H0a_headroom/`, `experiments/H2_fusion/results_mapillary.md`, `experiments/H0b_semantic/`, `src/georl/`, `scripts/phase2/`, and the raw run artifacts in `runs/phase2/`.*
 
 ---

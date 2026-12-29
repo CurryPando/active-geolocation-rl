@@ -22,7 +22,7 @@ study). Everything is reported on the evaluation half, per head seed:
 The true cell is the cell centre nearest the start node (Mapillary has no admin
 regions, and the Phase 1 admin assignment then picks cells up to 4,000 km away).
 
-Post hoc (after the Phase 2 review, docs/Phase2_critique.md point 4): 95% cluster-bootstrap
+Post hoc (after the Phase 2 review, docs/reviews/Phase2_critique.md point 4): 95% cluster-bootstrap
 CIs over locations for the key rules (episodes averaged over head seeds), and a sensitivity
 re-fit that drops episodes whose nearest cell lies in another country than the location's.
 

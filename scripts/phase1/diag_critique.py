@@ -1,4 +1,4 @@
-"""Diagnostics behind the revised H1/H2 write-ups (docs/Phase0_1_critique.md), seed 0.
+"""Diagnostics behind the revised H1/H2 write-ups (docs/reviews/Phase0_1_critique.md), seed 0.
 
     uv run python scripts/phase1/diag_critique.py
 
