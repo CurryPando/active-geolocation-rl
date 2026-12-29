@@ -415,12 +415,6 @@ Three environments, kept cleanly separate as the review asked:
   - `commit(D)` vs. `commit(lat, lon)`.
 - **Phase 6:** H6 as a method, H8 OSM last-mile, 7B scale-up, GeoGuesser Bench evaluation.
 
-**Where to ask for compute:**
-
-- Faculty at your institution.
-- The GeoGuesser Bench or WanderBench groups, as collaborators who have the environment and a reason to want a trained agent.
-- Academic cloud credit programs and national research compute programs. Check which are open at that time.
-
 ---
 
 ## 9. Ablation table
